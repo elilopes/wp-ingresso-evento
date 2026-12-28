@@ -80,7 +80,8 @@ final class WPIE_Gateway_Admin {
             }
             echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][technical_approved]" value="1" ' . checked(!empty($p['technical_approved']), true, false) . '> Homologação técnica concluída (credenciais, split, webhook e validação testados)</label></p>';
             $adapter = in_array($key, self::LIVE_ADAPTERS, true);
-            $ready = $adapter && !empty($p['commercial_approved']) && !empty($p['technical_approved']) && !empty($p['client_id']) && !empty($p['client_secret']);
+            echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][enabled]" value="1" ' . checked(!empty($p['enabled']), true, false) . ' ' . disabled(!$adapter, true, false) . '> Habilitar este gateway para novas vendas</label></p>';
+            $ready = $adapter && !empty($p['enabled']) && !empty($p['commercial_approved']) && !empty($p['technical_approved']) && !empty($p['client_id']) && !empty($p['client_secret']);
             echo '<p><strong>' . ($adapter ? esc_html__('Adaptador de checkout presente no código', 'wp-ingresso-evento') : esc_html__('Adaptador de checkout ainda não implementado', 'wp-ingresso-evento')) . '</strong> — ';
             echo ($ready ? '<span style="color:green">Configuração comercial/técnica cadastrada; falta homologar o fluxo real.</span>' : '<span style="color:#996800">Não habilitado para vendas até cumprir os requisitos.</span>') . '</p>';
             echo '<p><label><input type="checkbox" disabled ' . checked($ready && $adapter, true, false) . '> Disponível no checkout (controle automático; não pode ser forçado manualmente)</label></p>';
@@ -100,6 +101,7 @@ final class WPIE_Gateway_Admin {
             $saved[$key] = [
                 'commercial_approved' => !empty($raw['commercial_approved']) ? 1 : 0,
                 'technical_approved' => !empty($raw['technical_approved']) ? 1 : 0,
+                'enabled' => !empty($raw['enabled']) ? 1 : 0,
                 'environment' => (($raw['environment'] ?? '') === 'production') ? 'production' : 'sandbox',
             ];
             foreach (['client_id','client_secret','api_key','webhook_secret','platform_account_id'] as $field) {
@@ -152,10 +154,11 @@ final class WPIE_Gateway_Admin {
             $selected_provider = get_post_meta($event->ID, '_wpie_receiver_provider', true) ?: 'inherit';
             $html .= '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_receivers"><input type="hidden" name="event_id" value="' . esc_attr($event->ID) . '">';
             ob_start(); wp_nonce_field('wpie_save_receivers_' . $user_id); $html .= ob_get_clean();
+            $event_account = (string)get_post_meta($event->ID, '_wpie_receiver_account_ref', true);
             $html .= '<p><strong>' . esc_html($event->post_title) . '</strong> <select name="event_provider"><option value="inherit" ' . selected($selected_provider, 'inherit', false) . '>Herdar conta padrão</option>';
             foreach (self::PROVIDERS as $key => $name) { $html .= '<option value="' . esc_attr($key) . '" ' . selected($selected_provider, $key, false) . '>' . esc_html($name) . '</option>'; }
             $event_connect = wp_nonce_url(add_query_arg('event_id', $event->ID, admin_url('admin-post.php?action=wpie_admin_mp_connect')), 'wpie_organizer_mp_connect_' . $user_id . '_' . $event->ID);
-            $html .= '</select> <button type="submit">' . esc_html__('Salvar conta do evento', 'wp-ingresso-evento') . '</button> <a href="' . esc_url($event_connect) . '">' . esc_html__('Conectar conta deste evento via OAuth', 'wp-ingresso-evento') . '</a></p></form>';
+            $html .= '</select> <input type="text" name="event_account_ref" value="' . esc_attr($event_account) . '" placeholder="ID da conta específica (opcional)"> <button type="submit">' . esc_html__('Salvar conta do evento', 'wp-ingresso-evento') . '</button> <a href="' . esc_url($event_connect) . '">' . esc_html__('Conectar conta deste evento via OAuth', 'wp-ingresso-evento') . '</a></p></form>';
         }
         return preg_replace('/<section class="wpie-account-content">.*?<\/section>/s', $html . '</section>', $output, 1) ?? $output;
     }
@@ -171,7 +174,13 @@ final class WPIE_Gateway_Admin {
             $provider = sanitize_key(wp_unslash($_POST['event_provider'] ?? 'inherit'));
             if ($provider !== 'inherit' && !isset(self::PROVIDERS[$provider])) { $provider = 'inherit'; }
             update_post_meta($event_id, '_wpie_receiver_provider', $provider);
-            if ($provider === 'mercadopago') { update_post_meta($event_id, '_wpie_payment_provider', 'mercadopago'); }
+            $account_ref = sanitize_text_field(wp_unslash($_POST['event_account_ref'] ?? ''));
+            if ($account_ref !== '') { update_post_meta($event_id, '_wpie_receiver_account_ref', $account_ref); }
+            else { delete_post_meta($event_id, '_wpie_receiver_account_ref'); }
+            if ($provider === 'mercadopago') {
+                update_post_meta($event_id, '_wpie_payment_provider', 'mercadopago');
+                if ($account_ref !== '') { update_post_meta($event_id, '_wpie_mp_user_id', $account_ref); }
+            }
         } else {
             $scope = sanitize_key(wp_unslash($_POST['scope'] ?? 'all_events'));
             update_user_meta($user_id, '_wpie_payment_scope', in_array($scope, ['all_events','per_event'], true) ? $scope : 'all_events');
