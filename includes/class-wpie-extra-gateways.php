@@ -73,6 +73,9 @@ final class WPIE_Extra_Gateways {
         $order_nsu = 'WPIE-' . $order_id;
         $return_url = add_query_arg(['wpie_payment_return'=>$provider,'wpie_order'=>$order_id], get_permalink($event));
         $callback_url = rest_url('wpie/v1/' . $provider . '-webhook');
+        if (in_array($provider, ['picpay','infinitepay'], true) && wp_parse_url($callback_url, PHP_URL_SCHEME) !== 'https') {
+            return new WP_Error('wpie_gateway_https_required', 'O site precisa estar configurado com HTTPS público para receber notificações seguras do provedor.');
+        }
 
         if ($provider === 'picpay') {
             $cpf = preg_replace('/\D+/', '', (string)($_POST['buyer_cpf'] ?? ''));
