@@ -252,6 +252,15 @@ final class WPIE_Commerce {
         if (!$event_id || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['wpie_buy_nonce'] ?? '')), 'wpie_buy_' . $event_id)) { wp_die(esc_html__('Solicitação inválida.', 'wp-ingresso-evento'), 403); }
         $event = get_post($event_id);
         if (!$event || $event->post_type !== 'wpie_event' || $event->post_status !== 'publish') { wp_die(esc_html__('Evento indisponível.', 'wp-ingresso-evento'), 404); }
+        $receiver_provider = (string)get_post_meta($event_id, '_wpie_receiver_provider', true);
+        if ($receiver_provider === '' || $receiver_provider === 'inherit') { $receiver_provider = (string)get_user_meta((int)$event->post_author, '_wpie_receiver_provider', true); }
+        if ($receiver_provider === '') { $receiver_provider = 'mercadopago'; }
+        if ($receiver_provider !== 'mercadopago') { wp_die(esc_html__('O provedor escolhido ainda não possui adaptador de checkout homologado neste plugin. Selecione Mercado Pago ou aguarde a conclusão da integração.', 'wp-ingresso-evento'), 409); }
+        $gateway_admin = get_option('wpie_gateway_admin', []);
+        if (is_array($gateway_admin) && !empty($gateway_admin['mercadopago']) &&
+            (empty($gateway_admin['mercadopago']['commercial_approved']) || empty($gateway_admin['mercadopago']['technical_approved']))) {
+            wp_die(esc_html__('O Mercado Pago está bloqueado para vendas até o administrador aprovar o credenciamento comercial e a homologação técnica.', 'wp-ingresso-evento'), 409);
+        }
         $sectors = get_post_meta($event_id, self::SECTOR_META, true);
         $quantities = is_array($_POST['quantities'] ?? null) ? wp_unslash($_POST['quantities']) : [];
         $items = []; $face_total = 0; $fee_total = 0; $quantity_total = 0;
