@@ -164,16 +164,18 @@ final class WPIE_Commerce {
             ($type === 'percent' && $amount > 100)) {
             wp_die(esc_html__('Informe um código válido, desconto maior que zero e quantidade disponível maior que zero. Percentuais devem ser de até 100%.', 'wp-ingresso-evento'), 400);
         }
-        $codes = get_post_meta($event_id, self::DISCOUNT_META, true);
-        if (!is_array($codes)) { $codes = []; }
-        $codes[$code_key] = ['code'=>$code,'type'=>$type,'amount'=>round($amount,2),'capacity'=>$capacity,'applies_to'=>$applies_to];
-        update_post_meta($event_id, self::DISCOUNT_META, $codes);
         global $wpdb;
         $table = $wpdb->prefix . 'wpie_discount_inventory';
+        $existing = $wpdb->get_row($wpdb->prepare("SELECT sold,reserved FROM {$table} WHERE event_id=%d AND code_key=%s", $event_id, $code_key), ARRAY_A);
+        $effective_capacity = max($capacity, (int)($existing['sold'] ?? 0) + (int)($existing['reserved'] ?? 0));
+        $codes = get_post_meta($event_id, self::DISCOUNT_META, true);
+        if (!is_array($codes)) { $codes = []; }
+        $codes[$code_key] = ['code'=>$code,'type'=>$type,'amount'=>round($amount,2),'capacity'=>$effective_capacity,'applies_to'=>$applies_to];
+        update_post_meta($event_id, self::DISCOUNT_META, $codes);
         $wpdb->query($wpdb->prepare(
             "INSERT INTO {$table} (event_id,code_key,capacity,sold,reserved) VALUES (%d,%s,%d,0,0)
              ON DUPLICATE KEY UPDATE capacity=GREATEST(VALUES(capacity),sold+reserved)",
-            $event_id, $code_key, $capacity
+            $event_id, $code_key, $effective_capacity
         ));
         $redirect = wp_get_referer() ?: home_url('/');
         wp_safe_redirect(add_query_arg(['wpie_tab'=>'eventos','wpie_discount_saved'=>'1'], $redirect));
@@ -315,7 +317,10 @@ final class WPIE_Commerce {
         }
 
         $order_id = wp_insert_post(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','post_title'=>'Pedido pendente - ' . current_time('mysql'),'post_author'=>get_current_user_id()], true);
-        if (is_wp_error($order_id)) { wp_die(esc_html($order_id->get_error_message()), 500); }
+        if (is_wp_error($order_id)) {
+            if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id,$discount_code_key,$discounted_quantity); }
+            wp_die(esc_html($order_id->get_error_message()), 500);
+        }
         update_post_meta($order_id,'_wpie_event_id',$event_id);
         update_post_meta($order_id,'_wpie_items',$items);
         if ($discount_code !== '' && $discounted_quantity > 0) {
