@@ -237,7 +237,18 @@ final class WPIE_Commerce {
             if (!empty($pix_profile['pix_key']) && !empty($pix_profile['pix_name']) && !empty($pix_profile['pix_city'])) {
                 echo '<br><label><input type="radio" name="payment_method" value="pix_manual"> ' . esc_html__('PIX direto ao organizador (confirmação manual)', 'wp-ingresso-evento') . '</label><p class="description">' . esc_html__('O PIX direto não exige credenciais API, mas o pagamento será conferido manualmente pelo organizador. A taxa de serviço da plataforma não é retida automaticamente neste método e deverá ser acertada separadamente.', 'wp-ingresso-evento') . '</p>';
             }
-            echo '<br><label><input type="radio" disabled> ' . esc_html__('Open Finance (indisponível — aguardando integração com instituição ITP)', 'wp-ingresso-evento') . '</label></fieldset>';
+            $itp_profiles = is_array($receiver_profiles) ? ($receiver_profiles['celcoin_itp'] ?? []) : [];
+            $itp_ready = class_exists('WPIE_Celcoin_ITP') && WPIE_Celcoin_ITP::configured() &&
+                !empty($itp_profiles['itp_cpf_cnpj']) && !empty($itp_profiles['itp_pix_key']) && !empty($itp_profiles['itp_name']) &&
+                !empty($itp_profiles['itp_account_type']) && !empty($itp_profiles['itp_ispb']) && !empty($itp_profiles['itp_issuer']) && !empty($itp_profiles['itp_account_number']);
+            if ($itp_ready) {
+                echo '<br><label><input type="radio" name="payment_method" value="celcoin_itp"> ' . esc_html__('Open Finance — Pix via Celcoin', 'wp-ingresso-evento') . '</label>';
+                echo '<p class="description">' . esc_html__('Você será redirecionado ao aplicativo/site do seu banco para autorizar. O pedido só será confirmado após a Celcoin informar liquidação (ACSC).', 'wp-ingresso-evento') . '</p>';
+                echo '<p><label>' . esc_html__('CPF do pagador (necessário para iniciar o pagamento)', 'wp-ingresso-evento') . '<input type="text" name="buyer_cpf" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9.\\-]{11,14}" required></label></p>';
+            } else {
+                echo '<br><label><input type="radio" disabled> ' . esc_html__('Open Finance — indisponível até concluir credenciamento Celcoin e dados bancários do organizador', 'wp-ingresso-evento') . '</label>';
+            }
+            echo '</fieldset>';
             echo '<div class="wpie-purchase-total"><strong>' . esc_html__('Total estimado antes do desconto (com taxa de serviço):','wp-ingresso-evento') . '</strong> <output class="wpie-cart-total">R$ 0,00</output></div>';
             echo '<button type="submit" class="wpie-buy-submit">' . esc_html__('Continuar para pagamento','wp-ingresso-evento') . '</button></form>';
         }
