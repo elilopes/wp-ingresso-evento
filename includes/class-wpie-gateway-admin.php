@@ -231,7 +231,23 @@ final class WPIE_Gateway_Admin {
             $html .= '<p><strong>' . esc_html($event->post_title) . '</strong> <select name="event_provider"><option value="inherit" ' . selected($selected_provider, 'inherit', false) . '>Herdar conta padrão</option>';
             foreach (self::PROVIDERS as $key => $name) { $html .= '<option value="' . esc_attr($key) . '" ' . selected($selected_provider, $key, false) . '>' . esc_html($name) . '</option>'; }
             $event_connect = wp_nonce_url(add_query_arg('event_id', $event->ID, admin_url('admin-post.php?action=wpie_admin_mp_connect')), 'wpie_organizer_mp_connect_' . $user_id . '_' . $event->ID);
-            $html .= '</select> <input type="text" name="event_account_ref" value="' . esc_attr($event_account) . '" placeholder="ID da conta específica (opcional)"> <button type="submit">' . esc_html__('Salvar conta do evento', 'wp-ingresso-evento') . '</button> <a href="' . esc_url($event_connect) . '">' . esc_html__('Conectar conta deste evento via OAuth', 'wp-ingresso-evento') . '</a></p></form>';
+            $html .= '</select> <input type="text" name="event_account_ref" value="' . esc_attr($event_account) . '" placeholder="ID da conta específica (opcional)"> <button type="submit">' . esc_html__('Salvar conta do evento', 'wp-ingresso-evento') . '</button> <a href="' . esc_url($event_connect) . '">' . esc_html__('Conectar conta deste evento via OAuth', 'wp-ingresso-evento') . '</a></p>';
+            $html .= '<details><summary>' . esc_html__('Credenciais específicas deste evento (opcional; sobrescrevem as gerais)', 'wp-ingresso-evento') . '</summary>';
+            $event_profiles = get_post_meta($event->ID, '_wpie_receiver_profiles', true);
+            if (!is_array($event_profiles)) { $event_profiles = []; }
+            foreach ([
+                'picpay'=>['picpay_client_id'=>'PicPay Client ID','picpay_client_secret'=>'PicPay Client Secret','picpay_seller_token'=>'PicPay x-seller-token'],
+                'infinitepay'=>['infinitepay_handle'=>'InfiniteTag','infinitepay_api_key'=>'InfinitePay API Key'],
+                'stone'=>['stone_secret_key'=>'Stone/Pagar.me Secret Key'],
+            ] as $event_provider_key=>$event_fields) {
+                $html .= '<fieldset><legend>' . esc_html(self::PROVIDERS[$event_provider_key]) . '</legend>';
+                foreach ($event_fields as $event_field=>$event_label) {
+                    $stored = (string)($event_profiles[$event_provider_key][$event_field] ?? '');
+                    $html .= '<p><label>' . esc_html($event_label) . '<br><input class="regular-text" type="password" autocomplete="new-password" name="event_profiles[' . esc_attr($event_provider_key) . '][' . esc_attr($event_field) . ']" value="" placeholder="' . esc_attr($stored !== '' ? 'Credencial específica salva — deixe vazio para manter' : 'Deixe vazio para herdar a conta geral') . '"></label></p>';
+                }
+                $html .= '</fieldset>';
+            }
+            $html .= '</details></form>';
         }
         $pending_orders = get_posts(['post_type'=>'wpie_order','post_status'=>'publish','numberposts'=>100,'meta_key'=>'_wpie_order_status','meta_value'=>'pending_manual']);
         $html .= '<h3>' . esc_html__('Pagamentos Pix aguardando conferência', 'wp-ingresso-evento') . '</h3>';
@@ -267,6 +283,23 @@ final class WPIE_Gateway_Admin {
                 update_post_meta($event_id, '_wpie_payment_provider', 'mercadopago');
                 if ($account_ref !== '') { update_post_meta($event_id, '_wpie_mp_user_id', $account_ref); }
             }
+            $event_profiles_input = is_array($_POST['event_profiles'] ?? null) ? wp_unslash($_POST['event_profiles']) : [];
+            $old_event_profiles = get_post_meta($event_id, '_wpie_receiver_profiles', true);
+            if (!is_array($old_event_profiles)) { $old_event_profiles = []; }
+            $event_profiles_clean = [];
+            foreach ([
+                'picpay'=>['picpay_client_id','picpay_client_secret','picpay_seller_token'],
+                'infinitepay'=>['infinitepay_handle','infinitepay_api_key'],
+                'stone'=>['stone_secret_key'],
+            ] as $event_provider_key=>$event_fields) {
+                foreach ($event_fields as $event_field) {
+                    $raw = trim(sanitize_text_field((string)($event_profiles_input[$event_provider_key][$event_field] ?? '')));
+                    $event_profiles_clean[$event_provider_key][$event_field] = $raw !== ''
+                        ? WPIE_Celcoin_ITP::encrypt($raw)
+                        : (string)($old_event_profiles[$event_provider_key][$event_field] ?? '');
+                }
+            }
+            update_post_meta($event_id, '_wpie_receiver_profiles', $event_profiles_clean);
         } else {
             $scope = sanitize_key(wp_unslash($_POST['scope'] ?? 'all_events'));
             update_user_meta($user_id, '_wpie_payment_scope', in_array($scope, ['all_events','per_event'], true) ? $scope : 'all_events');
