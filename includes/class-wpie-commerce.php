@@ -255,7 +255,7 @@ final class WPIE_Commerce {
             $picpay_flags = is_array($gateway_admin) ? ($gateway_admin['picpay'] ?? []) : [];
             if (!empty($picpay_flags['enabled']) && !empty($picpay_flags['commercial_approved']) && !empty($picpay_flags['technical_approved']) && !empty($picpay_profile['picpay_client_id']) && !empty($picpay_profile['picpay_client_secret']) && !empty($picpay_profile['picpay_seller_token'])) {
                 echo '<br><label><input type="radio" name="payment_method" value="picpay"> ' . esc_html__('PicPay — carteira digital', 'wp-ingresso-evento') . '</label>';
-                echo '<p><label>' . esc_html__('CPF do comprador (obrigatório para PicPay)', 'wp-ingresso-evento') . '<input type="text" name="buyer_cpf" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9.\\-]{11,14}"></label></p>';
+                if (!$itp_ready) { echo '<p><label>' . esc_html__('CPF do comprador (obrigatório para PicPay)', 'wp-ingresso-evento') . '<input type="text" name="buyer_cpf" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9.\\-]{11,14}"></label></p>'; }
             }
             $infinite_profile = is_array($receiver_profiles) ? ($receiver_profiles['infinitepay'] ?? []) : [];
             $infinite_flags = is_array($gateway_admin) ? ($gateway_admin['infinitepay'] ?? []) : [];
