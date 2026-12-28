@@ -18,6 +18,7 @@ final class WPIE_Gateway_Admin {
         add_action('admin_menu', [$this, 'admin_menu'], 30);
         add_action('admin_post_wpie_save_gateway_admin', [$this, 'save_admin']);
         add_action('admin_post_wpie_save_receivers', [$this, 'save_receivers']);
+        add_action('admin_post_wpie_save_open_finance', [$this, 'save_open_finance']);
         add_action('admin_post_wpie_admin_mp_connect', [$this, 'start_mp_oauth']);
         add_action('admin_post_wpie_admin_mp_callback', [$this, 'finish_mp_oauth']);
         add_filter('do_shortcode_tag', [$this, 'filter_account_shortcode'], 20, 4);
@@ -88,7 +89,17 @@ final class WPIE_Gateway_Admin {
         }
         echo '<p class="description">' . esc_html__('A aprovação comercial não substitui a homologação técnica. Asaas, PagBank e Pagar.me ficam registrados, mas não aparecem no checkout enquanto seus adaptadores de cobrança, split, webhook, estorno e conciliação não estiverem implementados e testados.', 'wp-ingresso-evento') . '</p>';
         submit_button(__('Salvar configurações de gateways', 'wp-ingresso-evento'));
-        echo '</form></div>';
+        echo '</form><hr><h2>' . esc_html__('Open Finance — iniciação de pagamentos', 'wp-ingresso-evento') . '</h2>';
+        echo '<p>' . esc_html__('Open Finance não é uma chave Pix nem uma transferência direta. Para iniciar pagamentos é necessário contratar/usar uma instituição iniciadora (ITP) participante e autorizada pelo Banco Central, com APIs, certificados e consentimento do pagador.', 'wp-ingresso-evento') . '</p>';
+        $of = get_option('wpie_open_finance', []); if (!is_array($of)) { $of = []; }
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_open_finance">'; wp_nonce_field('wpie_save_open_finance');
+        echo '<p><label>Parceiro ITP / instituição iniciadora<br><input class="regular-text" name="partner_name" value="' . esc_attr($of['partner_name'] ?? '') . '" placeholder="Nome do parceiro contratado"></label></p>';
+        echo '<p><label>Identificador comercial / tenant<br><input class="regular-text" name="tenant_id" value="' . esc_attr($of['tenant_id'] ?? '') . '"></label></p>';
+        echo '<p><label>Endpoint base documentado pelo parceiro<br><input class="regular-text" type="url" name="api_base" value="' . esc_attr($of['api_base'] ?? '') . '"></label></p>';
+        echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($of['contracted']), true, false) . '> Contrato comercial com ITP aprovado</label></p>';
+        echo '<p><label><input type="checkbox" name="production_certified" value="1" ' . checked(!empty($of['production_certified']), true, false) . '> Certificação e homologação de produção concluídas</label></p>';
+        echo '<p><strong>' . esc_html__('Status: integração Open Finance ainda não habilitada. A configuração do parceiro não libera pagamentos sem o adaptador ITP, assinatura de mensagens, fluxo de consentimento, consulta de status e webhook.', 'wp-ingresso-evento') . '</strong></p>';
+        submit_button(__('Salvar configuração do parceiro Open Finance', 'wp-ingresso-evento')); echo '</form></div>';
     }
 
     public function save_admin(): void {
@@ -118,6 +129,14 @@ final class WPIE_Gateway_Admin {
         wp_safe_redirect(add_query_arg('wpie_gateway_saved', '1', admin_url('edit.php?post_type=wpie_event&page=wpie-gateways'))); exit;
     }
 
+    public function save_open_finance(): void {
+        if (!current_user_can('manage_options') || !check_admin_referer('wpie_save_open_finance')) { wp_die(esc_html__('Acesso não autorizado.', 'wp-ingresso-evento'), 403); }
+        $old = get_option('wpie_open_finance', []); if (!is_array($old)) { $old = []; }
+        $data = ['partner_name'=>sanitize_text_field(wp_unslash($_POST['partner_name'] ?? '')), 'tenant_id'=>sanitize_text_field(wp_unslash($_POST['tenant_id'] ?? '')), 'api_base'=>esc_url_raw(wp_unslash($_POST['api_base'] ?? '')), 'contracted'=>!empty($_POST['contracted'])?1:0, 'production_certified'=>!empty($_POST['production_certified'])?1:0];
+        update_option('wpie_open_finance', $data, false);
+        wp_safe_redirect(add_query_arg('wpie_gateway_saved','1',admin_url('edit.php?post_type=wpie_event&page=wpie-gateways'))); exit;
+    }
+
     public function filter_account_shortcode(string $output, string $tag, array $attr, array $m): string {
         if ($tag !== 'wpie_area_usuario' || !is_user_logged_in()) { return $output; }
         $url = remove_query_arg('wpie_tab');
@@ -139,12 +158,12 @@ final class WPIE_Gateway_Admin {
         foreach (self::PROVIDERS as $key => $name) {
             $profile = is_array($profiles[$key] ?? null) ? $profiles[$key] : [];
             $html .= '<fieldset><legend>' . esc_html($name) . '</legend>';
-            foreach (['account_id' => 'ID da conta recebedora', 'recipient_id' => 'ID do recebedor / wallet ID / recipient ID', 'account_email' => 'E-mail da conta (identificação)'] as $field => $label) {
+            foreach (['account_id' => 'ID da conta recebedora', 'recipient_id' => 'ID do recebedor / wallet ID / recipient ID', 'account_email' => 'E-mail da conta (identificação)', 'pix_key' => 'Chave Pix para recebimento manual', 'pix_name' => 'Nome do titular da chave Pix', 'pix_city' => 'Cidade do recebedor'] as $field => $label) {
                 $html .= '<p><label>' . esc_html($label) . '<br><input class="regular-text" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="' . esc_attr((string)($profile[$field] ?? '')) . '"></label></p>';
             }
             $html .= '</fieldset>';
         }
-        $html .= '<p class="description">' . esc_html__('IDs e e-mail identificam o recebedor, mas não autorizam acesso nem comprovam aprovação/KYC. Não informe senhas, tokens privados do organizador ou códigos temporários neste formulário. Para Mercado Pago, use o botão OAuth abaixo. Outros provedores exigirão fluxo de onboarding e validação próprios quando seus adaptadores forem concluídos.', 'wp-ingresso-evento') . '</p>';
+        $html .= '<p class="description">' . esc_html__('IDs e e-mail identificam o recebedor, mas não autorizam acesso nem comprovam aprovação/KYC. A chave Pix é usada somente para recebimento manual, sem confirmação automática e sem split automático da taxa. Não informe senhas, tokens privados ou códigos temporários neste formulário. Para Mercado Pago, use o botão OAuth abaixo.', 'wp-ingresso-evento') . '</p>';
         $html .= '<button class="wpie-button" type="submit">' . esc_html__('Salvar contas recebedoras', 'wp-ingresso-evento') . '</button></form>';
         $connect = wp_nonce_url(admin_url('admin-post.php?action=wpie_admin_mp_connect'), 'wpie_organizer_mp_connect_' . $user_id);
         $html .= '<p><a class="wpie-button" href="' . esc_url($connect) . '">' . esc_html__('Conectar Mercado Pago com autorização OAuth', 'wp-ingresso-evento') . '</a></p>';
@@ -196,6 +215,9 @@ final class WPIE_Gateway_Admin {
                     'account_id' => sanitize_text_field($row['account_id'] ?? ''),
                     'recipient_id' => sanitize_text_field($row['recipient_id'] ?? ''),
                     'account_email' => sanitize_email($row['account_email'] ?? ''),
+                    'pix_key' => sanitize_text_field($row['pix_key'] ?? ''),
+                    'pix_name' => sanitize_text_field($row['pix_name'] ?? ''),
+                    'pix_city' => sanitize_text_field($row['pix_city'] ?? ''),
                 ];
             }
             update_user_meta($user_id, '_wpie_receiver_profiles', $clean);
