@@ -258,7 +258,7 @@ final class WPIE_Commerce {
         if ($receiver_provider !== 'mercadopago') { wp_die(esc_html__('O provedor escolhido ainda não possui adaptador de checkout homologado neste plugin. Selecione Mercado Pago ou aguarde a conclusão da integração.', 'wp-ingresso-evento'), 409); }
         $gateway_admin = get_option('wpie_gateway_admin', []);
         if (is_array($gateway_admin) && !empty($gateway_admin['mercadopago']) &&
-            (empty($gateway_admin['mercadopago']['commercial_approved']) || empty($gateway_admin['mercadopago']['technical_approved']))) {
+            (empty($gateway_admin['mercadopago']['enabled']) || empty($gateway_admin['mercadopago']['commercial_approved']) || empty($gateway_admin['mercadopago']['technical_approved']))) {
             wp_die(esc_html__('O Mercado Pago está bloqueado para vendas até o administrador aprovar o credenciamento comercial e a homologação técnica.', 'wp-ingresso-evento'), 409);
         }
         $sectors = get_post_meta($event_id, self::SECTOR_META, true);
@@ -897,12 +897,3 @@ final class WPIE_Commerce {
     }
 
     public function profile_fields(WP_User $user): void {
-        if(!current_user_can('edit_user',$user->ID)) return; ?>
-        <h2><?php esc_html_e('Dados do participante','wp-ingresso-evento'); ?></h2>
-        <table class="form-table"><tr><th><label for="wpie_phone"><?php esc_html_e('Telefone','wp-ingresso-evento'); ?></label></th><td><input type="tel" name="wpie_phone" id="wpie_phone" value="<?php echo esc_attr(get_user_meta($user->ID,'wpie_phone',true)); ?>" class="regular-text"></td></tr></table>
-        <?php
-    }
-    public function save_profile_fields(int $user_id): void {
-        if(current_user_can('edit_user',$user_id) && isset($_POST['wpie_phone'])) update_user_meta($user_id,'wpie_phone',sanitize_text_field(wp_unslash($_POST['wpie_phone'])));
-    }
-}
