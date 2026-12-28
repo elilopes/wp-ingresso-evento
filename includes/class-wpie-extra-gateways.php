@@ -155,7 +155,8 @@ final class WPIE_Extra_Gateways {
             }
         }
         $basic = base64_encode($secret_key . ':');
-        $created = self::request('POST', 'https://api.stone.com.br/core/v5/orders', [
+        $stone_base = strpos($secret_key, 'sk_test_') === 0 ? 'https://sdx.api.stone.com.br/core/v5' : 'https://api.stone.com.br/core/v5';
+        $created = self::request('POST', $stone_base . '/orders', [
             'Authorization'=>'Basic '.$basic,
             'Idempotency-Key'=>'wpie-order-'.$order_id,
             'User-Agent'=>'WP-Ingresso-Eventos/0.8.0',
@@ -222,6 +223,7 @@ final class WPIE_Extra_Gateways {
         $secret_key = self::secret((string)($profile['stone_secret_key'] ?? ''));
         $stone_id = (string)get_post_meta($order_id, '_wpie_stone_order_id', true);
         if (!$secret_key || !$stone_id) { return new WP_Error('wpie_stone_reference', 'Credenciais ou referência Stone ausentes.'); }
-        return self::request('GET', 'https://api.stone.com.br/core/v5/orders/'.rawurlencode($stone_id), ['Authorization'=>'Basic '.base64_encode($secret_key.':')]);
+        $stone_base = strpos($secret_key, 'sk_test_') === 0 ? 'https://sdx.api.stone.com.br/core/v5' : 'https://api.stone.com.br/core/v5';
+        return self::request('GET', $stone_base.'/orders/'.rawurlencode($stone_id), ['Authorization'=>'Basic '.base64_encode($secret_key.':')]);
     }
 }
