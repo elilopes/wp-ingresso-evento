@@ -535,12 +535,12 @@ final class WPIE_Commerce {
         $autoload=WPIE_PATH.'vendor/autoload.php';
         if (!file_exists($autoload)) { return ''; }
         require_once $autoload;
-        if (!class_exists('Endroid\\QrCode\\QrCode') || !class_exists('Endroid\\QrCode\\Writer\\PngWriter')) { return ''; }
+        if (!class_exists('Endroid\\QrCode\\QrCode') || !class_exists('Endroid\\QrCode\\Writer\\SvgWriter')) { return ''; }
         try {
             $qr=new Endroid\QrCode\QrCode($payload);
             $writer=new Endroid\QrCode\Writer\PngWriter();
             $result=$writer->write($qr);
-            return 'data:image/png;base64,'.base64_encode($result->getString());
+            return 'data:image/svg+xml;base64,'.base64_encode($result->getString());
         } catch (Throwable $e) { return ''; }
     }
 
