@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: WP Ingresso Eventos
- * Description: Gerenciamento de eventos, submissões públicas e estrutura para ingressos e reservas.
- * Version: 0.2.0
+ * Description: Gerenciamento de eventos, venda de ingressos e mesas, descontos e check-in por QR Code.
+ * Version: 0.3.0
  * Requires at least: 6.4
  * Requires PHP: 8.1
  * Author: WP Ingresso Eventos
@@ -11,7 +11,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-define('WPIE_VERSION', '0.2.0');
+define('WPIE_VERSION', '0.3.0');
 define('WPIE_FILE', __FILE__);
 define('WPIE_PATH', plugin_dir_path(__FILE__));
 define('WPIE_URL', plugin_dir_url(__FILE__));
