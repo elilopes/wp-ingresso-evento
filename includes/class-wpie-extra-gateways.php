@@ -286,7 +286,7 @@ final class WPIE_Extra_Gateways {
         $created = self::request('POST', $stone_base . '/orders', [
             'Authorization'=>'Basic '.$basic,
             'Idempotency-Key'=>'wpie-order-'.$order_id,
-            'User-Agent'=>'WP-Ingresso-Eventos/0.8.0',
+            'User-Agent'=>'WP-Ingresso-Eventos/0.9.0',
         ], [
             'code'=>$order_nsu,
             'customer'=>['name'=>$customer_name,'email'=>$email],
