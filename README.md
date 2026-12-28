@@ -62,3 +62,10 @@ Shortcodes:
 
 ## Limitações antes de produção
 A integração efetiva de split depende da aprovação/configuração da aplicação Marketplace no Mercado Pago e de contas autorizadas. A leitura por câmera usa a API nativa `BarcodeDetector`; navegadores sem suporte exibem validação manual, então homologar em Android e iOS antes da operação. O fluxo ainda precisa de testes ponta a ponta em contas de teste do Mercado Pago, revisão de segurança, política de reembolso, conciliação e teste de carga. Não use credenciais reais até concluir essa homologação.
+
+
+## Pagamentos sem API e Open Finance
+
+O checkout oferece **Pix direto ao organizador** quando ele cadastra chave Pix, nome do titular e cidade na aba **Recebimentos**. O plugin monta o payload Pix estático (BR Code), QR Code e código copia-e-cola sem exigir chave API/OAuth do administrador do site. O pedido permanece aguardando conferência; o organizador deve verificar o crédito no aplicativo bancário e confirmar manualmente na aba Recebimentos para que os ingressos sejam emitidos. Pedidos Pix manuais expiram pelo processo de reservas. **Limitação financeira:** como o dinheiro entra diretamente na conta do organizador, o plugin não consegue reter automaticamente a taxa da plataforma nem executar split; o organizador deve acertar essa taxa separadamente. O botão de confirmação não consulta o banco e não comprova o crédito: é uma ação manual do organizador.
+
+A opção **Open Finance** foi adicionada à interface e ao painel administrativo para registrar o parceiro iniciador (ITP), identificador comercial, endpoint, aprovação comercial e homologação/certificação. Ela permanece desabilitada no checkout: iniciar pagamentos via Open Finance exige integração com uma instituição iniciadora participante/autorizada pelo Banco Central, certificados, assinatura de mensagens, fluxo de consentimento do pagador, criação e consulta de iniciação, confirmação e tratamento de status. Preencher os dados do parceiro, por si só, não habilita pagamentos.
