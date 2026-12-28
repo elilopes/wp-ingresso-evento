@@ -351,6 +351,12 @@ final class WPIE_Commerce {
             update_post_meta($order_id,'_wpie_order_status','failed');
             wp_die(esc_html__('O organizador ainda não conectou a conta Mercado Pago. Entre em contato com o organizador.', 'wp-ingresso-evento'), 409);
         }
+        update_post_meta($order_id,'_wpie_payment_provider','mercadopago');
+        update_post_meta($order_id,'_wpie_payment_access_token',$this->encrypt($organizer_token));
+        $snapshot_seller_id=get_user_meta((int)$event->post_author,'_wpie_payment_scope',true)==='per_event' && get_post_meta($event_id,'_wpie_payment_provider',true)==='mercadopago'
+            ? (string)get_post_meta($event_id,'_wpie_mp_user_id',true)
+            : (string)get_user_meta((int)$event->post_author,'_wpie_mp_user_id',true);
+        update_post_meta($order_id,'_wpie_payment_seller_id',$snapshot_seller_id);
         $preference = $this->create_mp_preference($order_id,$event,$items,$face_total,$fee_total,$organizer_token);
         if (is_wp_error($preference)) {
             $this->release_inventory($event_id,$items);
@@ -644,7 +650,12 @@ final class WPIE_Commerce {
             if ($api_token!=='') { update_post_meta($event_id,'_wpie_mp_access_token',$this->encrypt(sanitize_text_field($api_token))); }
             $seller_id=sanitize_text_field(wp_unslash($_POST['event_mp_seller_id']??''));
             if ($seller_id!=='') { update_post_meta($event_id,'_wpie_mp_user_id',$seller_id); }
-            if (!empty($_POST['clear_event_mp_api_token'])) { delete_post_meta($event_id,'_wpie_mp_access_token'); }
+            if (!empty($_POST['clear_event_mp_api_token'])) {
+                delete_post_meta($event_id,'_wpie_mp_access_token');
+                delete_post_meta($event_id,'_wpie_mp_refresh_token');
+                delete_post_meta($event_id,'_wpie_mp_token_expires');
+                delete_post_meta($event_id,'_wpie_mp_user_id');
+            }
         } else {
             delete_post_meta($event_id,'_wpie_mp_access_token');
             delete_post_meta($event_id,'_wpie_mp_refresh_token');
@@ -722,16 +733,20 @@ final class WPIE_Commerce {
         $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
         $event=get_post($event_id);
         if (!$event) { return new WP_Error('wpie_order_not_found','Pedido não encontrado.',['status'=>404]); }
-        $token=$this->get_organizer_token((int)$event->post_author,(int)$event->ID);
+        $token=$this->decrypt((string)get_post_meta($order_id,'_wpie_payment_access_token',true));
+        if (!$token) { $token=$this->get_organizer_token((int)$event->post_author,(int)$event->ID); }
         if (!$token) { return new WP_Error('wpie_seller_not_connected','Conta do organizador não conectada.',['status'=>409]); }
         $response=wp_remote_get('https://api.mercadopago.com/v1/payments/'.rawurlencode($payment_id),['timeout'=>20,'headers'=>['Authorization'=>'Bearer '.$token]]);
         if (is_wp_error($response) || wp_remote_retrieve_response_code($response)!==200) { return new WP_Error('wpie_payment_lookup_failed','Não foi possível confirmar o pagamento no Mercado Pago.',['status'=>502]); }
         $payment=json_decode(wp_remote_retrieve_body($response),true);
         $expected=(int)get_post_meta($order_id,'_wpie_total_cents',true);
         $event_uses_own_gateway=get_user_meta((int)$event->post_author,'_wpie_payment_scope',true)==='per_event' && get_post_meta((int)$event->ID,'_wpie_payment_provider',true)==='mercadopago';
-        $seller_id=$event_uses_own_gateway
-            ? (string)get_post_meta((int)$event->ID,'_wpie_mp_user_id',true)
-            : (string)get_user_meta((int)$event->post_author,'_wpie_mp_user_id',true);
+        $seller_id=(string)get_post_meta($order_id,'_wpie_payment_seller_id',true);
+        if ($seller_id==='') {
+            $seller_id=$event_uses_own_gateway
+                ? (string)get_post_meta((int)$event->ID,'_wpie_mp_user_id',true)
+                : (string)get_user_meta((int)$event->post_author,'_wpie_mp_user_id',true);
+        }
         if (($payment['status']??'')!=='approved' || (string)($payment['external_reference']??'')!==(string)$order_id || (int)round(((float)($payment['transaction_amount']??0))*100)!==$expected || ($payment['currency_id']??'')!=='BRL' || ($seller_id && (string)($payment['collector_id']??'')!==$seller_id)) {
             return new WP_Error('wpie_payment_not_approved','O pagamento não corresponde a este pedido ou ainda não foi aprovado.',['status'=>409]);
         }
