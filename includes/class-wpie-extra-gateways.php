@@ -126,7 +126,9 @@ final class WPIE_Extra_Gateways {
             }
             $payload = ['items'=>$line_items,'order_nsu'=>$order_nsu,'redirect_url'=>$return_url,'webhook_url'=>$callback_url,
                 'options'=>['single_payment'=>true,'valid_until'=>gmdate('c',time()+30*MINUTE_IN_SECONDS),'payment_methods_enabled'=>['credit_card','pix']]];
-            if ($handle) { $payload['handle'] = ltrim($handle, '
+            if ($handle) { $payload['handle'] = ltrim($handle, chr(36)); }
+            $headers = ['X-Api-Key'=>$api_key];
+            $created = self::request('POST', 'https://api.checkout.infinitepay.io/links', $headers, $payload);
             if (is_wp_error($created)) { return $created; }
             $checkout = (string)($created['url'] ?? $created['checkout_url'] ?? $created['link'] ?? '');
             if (!$checkout || wp_parse_url($checkout, PHP_URL_SCHEME) !== 'https') {
