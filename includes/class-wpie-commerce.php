@@ -340,6 +340,7 @@ final class WPIE_Commerce {
         $organizer_token = $this->get_organizer_token((int)$event->post_author);
         if (!$organizer_token) {
             $this->release_inventory($event_id,$items);
+            if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id,$discount_code_key,$discounted_quantity); }
             update_post_meta($order_id,'_wpie_order_status','failed');
             wp_die(esc_html__('O organizador ainda não conectou a conta Mercado Pago. Entre em contato com o organizador.', 'wp-ingresso-evento'), 409);
         }
@@ -368,6 +369,9 @@ final class WPIE_Commerce {
                     $event_id=(int)get_post_meta($order->ID,'_wpie_event_id',true);
                     $items=get_post_meta($order->ID,'_wpie_items',true);
                     $this->release_inventory($event_id,(array)$items);
+                    $discount_quantity=(int)get_post_meta($order->ID,'_wpie_discount_quantity',true);
+                    $discount_key=(string)get_post_meta($order->ID,'_wpie_discount_code_key',true);
+                    if ($discount_quantity>0 && $discount_key!=='') { $this->release_discount_inventory($event_id,$discount_key,$discount_quantity); }
                 }
             }
         }
