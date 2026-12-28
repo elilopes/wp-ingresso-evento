@@ -11,6 +11,7 @@ final class WPIE_Commerce {
     private const MODES = ['tickets', 'tables', 'both'];
 
     public function __construct() {
+        add_action('init', [$this, 'maybe_upgrade'], 1);
         add_action('init', [$this, 'register_types']);
         add_action('add_meta_boxes', [$this, 'add_event_metabox']);
         add_action('save_post_wpie_event', [$this, 'save_event_metabox']);
@@ -44,9 +45,14 @@ final class WPIE_Commerce {
             reserved int(10) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (event_id,sector_key)
         ) {$charset};");
+        update_option('wpie_db_version', '1.0.0');
         if (!wp_next_scheduled('wpie_expire_orders')) {
             wp_schedule_event(time() + 300, 'hourly', 'wpie_expire_orders');
         }
+    }
+
+    public function maybe_upgrade(): void {
+        if (get_option('wpie_db_version') !== '1.0.0') { self::activate(); }
     }
 
     public function register_types(): void {
@@ -307,7 +313,7 @@ final class WPIE_Commerce {
         if ($claimed !== 1) { return; }
         $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
         $items=get_post_meta($order_id,'_wpie_items',true);
-        global $wpdb; $table=$wpdb->prefix.'wpie_inventory';
+        $table=$wpdb->prefix.'wpie_inventory';
         foreach ((array)$items as $item) {
             $wpdb->query($wpdb->prepare("UPDATE {$table} SET reserved=GREATEST(0,reserved-%d),sold=sold+%d WHERE event_id=%d AND sector_key=%s",(int)$item['quantity'],(int)$item['quantity'],$event_id,$item['sector_key']));
         }
