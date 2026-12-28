@@ -921,7 +921,10 @@ final class WPIE_Commerce {
             return new WP_Error('wpie_picpay_not_paid','O PicPay ainda não confirmou pagamento integral para este pedido.',['status'=>409]);
         }
         update_post_meta($order_id,'_wpie_picpay_authorization_id',sanitize_text_field((string)($body['authorizationId'] ?? $status['authorizationId'] ?? '')));
-        if (get_post_meta($order_id,'_wpie_order_status',true) !== 'pending') {
+        $current_status = (string)get_post_meta($order_id,'_wpie_order_status',true);
+        if ($current_status === 'paid') { return rest_ensure_response(['received'=>true,'duplicate'=>true]); }
+        if ($current_status !== 'pending') {
+            if (!in_array($current_status, ['expired','failed'], true)) { return new WP_Error('wpie_picpay_order_state','Pedido PicPay não está em estado pagável.',['status'=>409]); }
             update_post_meta($order_id,'_wpie_late_payment_id','picpay:'.$reference);
             update_post_meta($order_id,'_wpie_order_status','paid_after_expiry_review');
             return new WP_Error('wpie_picpay_late_payment','Pagamento recebido após expiração; encaminhado para revisão.',['status'=>409]);
@@ -939,7 +942,10 @@ final class WPIE_Commerce {
         if (get_post_meta($order_id,'_wpie_payment_provider',true)!=='infinitepay') { return new WP_Error('wpie_infinitepay_provider','Pedido não pertence à InfinitePay.',['status'=>404]); }
         $verified = WPIE_Extra_Gateways::verify_infinitepay($order_id,$body);
         if (is_wp_error($verified)) { return new WP_Error('wpie_infinitepay_unverified','A notificação não foi confirmada pela API payment_check da InfinitePay.',['status'=>409]); }
-        if (get_post_meta($order_id,'_wpie_order_status',true)!=='pending') {
+        $current_status = (string)get_post_meta($order_id,'_wpie_order_status',true);
+        if ($current_status === 'paid') { return rest_ensure_response(['received'=>true,'duplicate'=>true]); }
+        if ($current_status !== 'pending') {
+            if (!in_array($current_status, ['expired','failed'], true)) { return new WP_Error('wpie_infinitepay_order_state','Pedido InfinitePay não está em estado pagável.',['status'=>409]); }
             update_post_meta($order_id,'_wpie_late_payment_id','infinitepay:'.sanitize_text_field((string)$body['transaction_nsu']));
             update_post_meta($order_id,'_wpie_order_status','paid_after_expiry_review');
             return rest_ensure_response(['received'=>true,'review_required'=>true]);
@@ -962,7 +968,8 @@ final class WPIE_Commerce {
     public function poll_stone_order($order_id): void {
         $order_id = absint($order_id);
         if (!$order_id || get_post_meta($order_id,'_wpie_payment_provider',true)!=='stone') { return; }
-        if (get_post_meta($order_id,'_wpie_order_status',true)!=='pending') { return; }
+        $initial_status = (string)get_post_meta($order_id,'_wpie_order_status',true);
+        if (!in_array($initial_status, ['pending','expired'], true)) { return; }
         $detail = WPIE_Extra_Gateways::stone_status($order_id);
         if (is_wp_error($detail)) {
             $attempts=(int)get_post_meta($order_id,'_wpie_stone_poll_attempts',true)+1;
@@ -990,7 +997,7 @@ final class WPIE_Commerce {
                 update_post_meta($order_id,'_wpie_stone_reconciliation_error','amount_mismatch');
                 return;
             }
-            if ((int)get_post_meta($order_id,'_wpie_expires_at',true)<time()) {
+            if ($initial_status === 'expired' || (int)get_post_meta($order_id,'_wpie_expires_at',true)<time()) {
                 update_post_meta($order_id,'_wpie_order_status','paid_after_expiry_review');
                 update_post_meta($order_id,'_wpie_late_payment_id','stone:'.$stone_id);
                 return;
