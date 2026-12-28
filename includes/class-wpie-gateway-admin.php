@@ -210,7 +210,7 @@ final class WPIE_Gateway_Admin {
             $html .= '<fieldset><legend>' . esc_html($name) . '</legend>';
             $fields = ['account_id' => 'ID da conta recebedora', 'recipient_id' => 'ID do recebedor / wallet ID / recipient ID', 'account_email' => 'E-mail da conta (identificação)', 'pix_key' => 'Chave Pix para recebimento manual', 'pix_name' => 'Nome do titular da chave Pix', 'pix_city' => 'Cidade do recebedor'];
             if ($key === 'picpay') { $fields = ['picpay_client_id'=>'PicPay Client ID', 'picpay_client_secret'=>'PicPay Client Secret', 'picpay_seller_token'=>'PicPay x-seller-token (webhook)']; }
-            if ($key === 'infinitepay') { $fields = ['infinitepay_handle'=>'InfiniteTag (sem $)', 'infinitepay_api_key'=>'InfinitePay API Key (opcional; necessária para opções avançadas)']; }
+            if ($key === 'infinitepay') { $fields = ['infinitepay_handle'=>'InfiniteTag (sem $)', 'infinitepay_api_key'=>'InfinitePay API Key (obrigatória para link de uso único e expiração)']; }
             if ($key === 'stone') { $fields = ['stone_secret_key'=>'Stone/Pagar.me Secret Key']; }
             if ($key === 'celcoin_itp') { $fields = ['itp_cpf_cnpj'=>'CPF/CNPJ do recebedor', 'itp_name'=>'Nome do titular da conta', 'itp_pix_key'=>'Chave Pix do recebedor', 'itp_account_type'=>'Tipo de conta (CACC/SVGS/TRAN)', 'itp_ispb'=>'ISPB (8 dígitos)', 'itp_issuer'=>'Agência', 'itp_account_number'=>'Número da conta com dígito']; }
             foreach ($fields as $field => $label) {
