@@ -175,6 +175,7 @@ final class WPIE_Extra_Gateways {
         if (!$qr) { return new WP_Error('wpie_stone_pix_missing', 'A Stone não retornou o QR Code Pix.'); }
         update_post_meta($order_id, '_wpie_payment_provider', 'stone');
         update_post_meta($order_id, '_wpie_stone_order_id', sanitize_text_field((string)$created['id']));
+        if (!empty($charge['id'])) { update_post_meta($order_id, '_wpie_stone_charge_id', sanitize_text_field((string)$charge['id'])); }
         update_post_meta($order_id, '_wpie_stone_user_id', $user_id);
         update_post_meta($order_id, '_wpie_stone_qr_code', $qr);
         update_post_meta($order_id, '_wpie_stone_order_code', $order_nsu);
