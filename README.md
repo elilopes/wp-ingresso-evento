@@ -69,3 +69,22 @@ A integração efetiva de split depende da aprovação/configuração da aplica�
 O checkout oferece **Pix direto ao organizador** quando ele cadastra chave Pix, nome do titular e cidade na aba **Recebimentos**. O plugin monta o payload Pix estático (BR Code), QR Code e código copia-e-cola sem exigir chave API/OAuth do administrador do site. O pedido permanece aguardando conferência; o organizador deve verificar o crédito no aplicativo bancário e confirmar manualmente na aba Recebimentos para que os ingressos sejam emitidos. Pedidos Pix manuais expiram pelo processo de reservas. **Limitação financeira:** como o dinheiro entra diretamente na conta do organizador, o plugin não consegue reter automaticamente a taxa da plataforma nem executar split; o organizador deve acertar essa taxa separadamente. O botão de confirmação não consulta o banco e não comprova o crédito: é uma ação manual do organizador.
 
 A opção **Open Finance** foi adicionada à interface e ao painel administrativo para registrar o parceiro iniciador (ITP), identificador comercial, endpoint, aprovação comercial e homologação/certificação. Ela permanece desabilitada no checkout: iniciar pagamentos via Open Finance exige integração com uma instituição iniciadora participante/autorizada pelo Banco Central, certificados, assinatura de mensagens, fluxo de consentimento do pagador, criação e consulta de iniciação, confirmação e tratamento de status. Preencher os dados do parceiro, por si só, não habilita pagamentos.
+
+## Open Finance via Celcoin ITP
+
+O plugin inclui um adaptador para a jornada ITP com redirecionamento da Celcoin:
+
+- autenticação da aplicação via client credentials;
+- criação da iniciação Pix e redirecionamento para a instituição financeira do pagador;
+- callback do consentimento com correlação por `state`;
+- webhook HMAC-SHA256 (`x-celcoin-signature`) e deduplicação por `x-celcoin-event-id`;
+- consulta de status e emissão do ingresso somente após `payment.status=ACSC` e validação do valor/moeda;
+- rejeição `RJCT` libera reservas de estoque e desconto;
+- credenciais da plataforma criptografadas no servidor;
+- CPF do pagador e dados de conta/PIX do recebedor coletados para a jornada.
+
+Configuração: em **Eventos → Gateways e recebimentos → Open Finance**, cadastre Client ID, Client Secret, Brand ID e segredo HMAC; selecione o ambiente; conclua o contrato; registre no onboarding Celcoin as URLs de callback e webhook exibidas pelo painel; marque a URL de retorno registrada e habilite a integração. Em produção, marque a homologação/certificação somente após a aprovação real do parceiro. Os organizadores devem preencher os dados da conta recebedora Celcoin na aba **Recebimentos**.
+
+**Limite de distribuição financeira:** a jornada ITP documentada pela Celcoin inicia o pagamento para um único recebedor. O plugin registra o valor da taxa da plataforma e o valor do organizador no pedido, mas esse adaptador não faz split nem retém automaticamente a taxa. O total é direcionado ao recebedor configurado, e a taxa fica contabilizada como valor a receber da plataforma. Para split automático, é necessário contratar e integrar um produto específico de split/liquidação compatível, com endpoints e homologação próprios. Não marque homologação de split com base apenas na API ITP.
+
+**Importante:** credenciais e contrato de produção são fornecidos pela Celcoin após onboarding. A integração no código não equivale a credenciamento comercial, certificação, homologação de produção ou teste de liquidação real. O checkout permanece indisponível até os requisitos administrativos e os dados do recebedor serem preenchidos.
