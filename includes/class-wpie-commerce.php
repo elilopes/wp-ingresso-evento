@@ -18,6 +18,7 @@ final class WPIE_Commerce {
         add_action('save_post_wpie_event', [$this, 'save_event_metabox']);
         add_filter('the_content', [$this, 'append_purchase_form'], 30);
         add_action('admin_post_wpie_buy', [$this, 'create_checkout']);
+        add_action('admin_post_wpie_confirm_manual_payment', [$this, 'confirm_manual_payment']);
         add_action('admin_post_wpie_save_discount', [$this, 'save_discount_code']);
         add_action('admin_post_wpie_save_payment_settings', [$this, 'save_payment_settings']);
         add_action('admin_post_wpie_save_event_payment', [$this, 'save_event_payment']);
@@ -229,6 +230,7 @@ final class WPIE_Commerce {
             }
             echo '<p class="wpie-discount-field"><label>' . esc_html__('Código de desconto', 'wp-ingresso-evento') . '<input type="text" name="discount_code" maxlength="64" autocomplete="off" placeholder="' . esc_attr__('Digite seu código', 'wp-ingresso-evento') . '"></label></p>';
             echo '<p class="description">' . esc_html__('O desconto será validado e aplicado conforme a disponibilidade do código no momento da compra.', 'wp-ingresso-evento') . '</p>';
+            echo '<fieldset class="wpie-payment-method"><legend>' . esc_html__('Forma de pagamento', 'wp-ingresso-evento') . '</legend><label><input type="radio" name="payment_method" value="mercadopago" checked> ' . esc_html__('Pagamento online (Mercado Pago)', 'wp-ingresso-evento') . '</label><br><label><input type="radio" name="payment_method" value="pix_manual"> ' . esc_html__('PIX direto ao organizador (confirmação manual)', 'wp-ingresso-evento') . '</label><p class="description">' . esc_html__('O PIX direto não exige credenciais API, mas o pagamento será conferido manualmente pelo organizador. A taxa de serviço da plataforma não é retida automaticamente neste método e deverá ser acertada separadamente.', 'wp-ingresso-evento') . '</p></fieldset>';
             echo '<div class="wpie-purchase-total"><strong>' . esc_html__('Total estimado antes do desconto (com taxa de serviço):','wp-ingresso-evento') . '</strong> <output class="wpie-cart-total">R$ 0,00</output></div>';
             echo '<button type="submit" class="wpie-buy-submit">' . esc_html__('Continuar para pagamento','wp-ingresso-evento') . '</button></form>';
         }
@@ -252,12 +254,14 @@ final class WPIE_Commerce {
         if (!$event_id || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['wpie_buy_nonce'] ?? '')), 'wpie_buy_' . $event_id)) { wp_die(esc_html__('Solicitação inválida.', 'wp-ingresso-evento'), 403); }
         $event = get_post($event_id);
         if (!$event || $event->post_type !== 'wpie_event' || $event->post_status !== 'publish') { wp_die(esc_html__('Evento indisponível.', 'wp-ingresso-evento'), 404); }
+        $payment_method = sanitize_key(wp_unslash($_POST['payment_method'] ?? 'mercadopago'));
+        if (!in_array($payment_method, ['mercadopago','pix_manual'], true)) { $payment_method = 'mercadopago'; }
         $receiver_provider = (string)get_post_meta($event_id, '_wpie_receiver_provider', true);
         if ($receiver_provider === '' || $receiver_provider === 'inherit') { $receiver_provider = (string)get_user_meta((int)$event->post_author, '_wpie_receiver_provider', true); }
         if ($receiver_provider === '') { $receiver_provider = 'mercadopago'; }
-        if ($receiver_provider !== 'mercadopago') { wp_die(esc_html__('O provedor escolhido ainda não possui adaptador de checkout homologado neste plugin. Selecione Mercado Pago ou aguarde a conclusão da integração.', 'wp-ingresso-evento'), 409); }
+        if ($payment_method === 'mercadopago' && $receiver_provider !== 'mercadopago') { wp_die(esc_html__('O provedor escolhido ainda não possui adaptador de checkout homologado neste plugin. Selecione Mercado Pago ou aguarde a conclusão da integração.', 'wp-ingresso-evento'), 409); }
         $gateway_admin = get_option('wpie_gateway_admin', []);
-        if (is_array($gateway_admin) && !empty($gateway_admin['mercadopago']) &&
+        if ($payment_method === 'mercadopago' && is_array($gateway_admin) && !empty($gateway_admin['mercadopago']) &&
             (empty($gateway_admin['mercadopago']['enabled']) || empty($gateway_admin['mercadopago']['commercial_approved']) || empty($gateway_admin['mercadopago']['technical_approved']))) {
             wp_die(esc_html__('O Mercado Pago está bloqueado para vendas até o administrador aprovar o credenciamento comercial e a homologação técnica.', 'wp-ingresso-evento'), 409);
         }
@@ -353,6 +357,19 @@ final class WPIE_Commerce {
             $this->mark_order_paid($order_id, 'free');
             wp_safe_redirect(add_query_arg('wpie_order','free',get_permalink($event_id))); exit;
         }
+        if ($payment_method === 'pix_manual') {
+            $profiles = get_user_meta((int)$event->post_author, '_wpie_receiver_profiles', true);
+            $pix = is_array($profiles) ? ($profiles['mercadopago'] ?? []) : [];
+            $pix_key = trim((string)($pix['pix_key'] ?? '')); $pix_name = trim((string)($pix['pix_name'] ?? '')); $pix_city = trim((string)($pix['pix_city'] ?? ''));
+            if ($pix_key === '' || $pix_name === '' || $pix_city === '') {
+                $this->release_inventory($event_id,$items); if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id,$discount_code_key,$discounted_quantity); }
+                update_post_meta($order_id,'_wpie_order_status','failed'); wp_die(esc_html__('O organizador ainda não cadastrou chave Pix, nome do titular e cidade na aba Recebimentos.', 'wp-ingresso-evento'), 409);
+            }
+            $payload = $this->build_static_pix_payload($pix_key, $pix_name, $pix_city, ($face_total + $fee_total) / 100, 'WP' . $order_id);
+            update_post_meta($order_id,'_wpie_payment_provider','pix_manual'); update_post_meta($order_id,'_wpie_order_status','pending_manual'); update_post_meta($order_id,'_wpie_pix_payload',$payload); update_post_meta($order_id,'_wpie_pix_key',$pix_key);
+            wp_safe_redirect(add_query_arg('wpie_manual_order',$order_id,get_permalink($event_id))); exit;
+        }
+
         $organizer_token = $this->get_organizer_token((int)$event->post_author, $event_id);
         if (!$organizer_token) {
             $this->release_inventory($event_id,$items);
@@ -480,7 +497,7 @@ final class WPIE_Commerce {
         return $body;
     }
 
-    private function mark_order_paid(int $order_id,string $payment_id): void {
+    public function mark_order_paid(int $order_id,string $payment_id): void {
         global $wpdb;
         // Compare-and-set makes repeated webhooks idempotent across concurrent requests.
         $claimed=$wpdb->update($wpdb->postmeta,['meta_value'=>'paid'],['post_id'=>$order_id,'meta_key'=>'_wpie_order_status','meta_value'=>'pending'],['%s'],['%d','%s','%s']);
@@ -504,6 +521,23 @@ final class WPIE_Commerce {
             ));
         }
         $this->ensure_tickets_issued($order_id);
+    }
+
+    private function build_static_pix_payload(string $key, string $name, string $city, float $amount, string $txid): string {
+        $field = static function(string $id, string $value): string { return $id . str_pad((string)strlen($value), 2, '0', STR_PAD_LEFT) . $value; };
+        $merchant = $field('00','BR.GOV.BCB.PIX') . $field('01',$key);
+        $additional = $field('05',substr(preg_replace('/[^A-Za-z0-9]/','',$txid) ?: '***',0,25));
+        $payload = $field('00','01') . $field('26',$merchant) . $field('52','0000') . $field('53','986') . $field('54',number_format($amount,2,'.','')) . $field('58','BR') . $field('59',substr(remove_accents($name),0,25)) . $field('60',substr(remove_accents($city),0,15)) . $field('62',$additional) . '6304';
+        $crc = 0xFFFF; for ($i=0,$len=strlen($payload);$i<$len;$i++) { $crc ^= ord($payload[$i]) << 8; for ($j=0;$j<8;$j++) { $crc = ($crc & 0x8000) ? (($crc << 1) ^ 0x1021) : ($crc << 1); $crc &= 0xFFFF; } }
+        return $payload . strtoupper(str_pad(dechex($crc),4,'0',STR_PAD_LEFT));
+    }
+
+    public function confirm_manual_payment(): void {
+        if (!is_user_logged_in()) { auth_redirect(); exit; }
+        $order_id=absint($_POST['order_id']??0); $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true); $event=get_post($event_id);
+        if (!$order_id || !$event || (int)$event->post_author!==get_current_user_id() || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['_wpnonce']??'')),'wpie_confirm_manual_'.$order_id) || get_post_meta($order_id,'_wpie_payment_provider',true)!=='pix_manual' || get_post_meta($order_id,'_wpie_order_status',true)!=='pending_manual') { wp_die(esc_html__('Não foi possível validar a confirmação deste pagamento.', 'wp-ingresso-evento'),403); }
+        $this->mark_order_paid($order_id,'manual-confirmed-by-organizer');
+        wp_safe_redirect(add_query_arg(['wpie_tab'=>'recebimentos','wpie_manual_confirmed'=>'1'],wp_get_referer()?:home_url('/'))); exit;
     }
 
     private function ensure_tickets_issued(int $order_id): void {
