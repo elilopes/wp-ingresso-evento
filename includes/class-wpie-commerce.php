@@ -235,6 +235,13 @@ final class WPIE_Commerce {
             echo '<button type="submit" class="wpie-buy-submit">' . esc_html__('Continuar para pagamento','wp-ingresso-evento') . '</button></form>';
         }
         echo '</section>';
+        $manual_order_id = absint($_GET['wpie_manual_order'] ?? 0);
+        if ($manual_order_id && (int)get_post_meta($manual_order_id,'_wpie_event_id',true)===$event_id && (int)get_post_field('post_author',$manual_order_id)===get_current_user_id() && get_post_meta($manual_order_id,'_wpie_order_status',true)==='pending_manual') {
+            $payload=(string)get_post_meta($manual_order_id,'_wpie_pix_payload',true); $qr=$payload ? $this->qr_data_uri($payload) : '';
+            echo '<section class="wpie-manual-payment"><h2>' . esc_html__('Pague com Pix', 'wp-ingresso-evento') . '</h2><p>' . esc_html__('Escaneie o QR Code ou copie o código Pix. O pedido só será confirmado após o organizador conferir o crédito na conta.', 'wp-ingresso-evento') . '</p>';
+            if ($qr) { echo '<img alt="' . esc_attr__('QR Code Pix', 'wp-ingresso-evento') . '" src="' . esc_attr($qr) . '" style="max-width:280px;height:auto">'; }
+            echo '<textarea readonly rows="4" style="width:100%">' . esc_textarea($payload) . '</textarea><p>' . esc_html__('A taxa de serviço da plataforma não é retida automaticamente neste pagamento; o organizador deve acertá-la separadamente.', 'wp-ingresso-evento') . '</p></section>';
+        }
         return $content . ob_get_clean();
     }
 
