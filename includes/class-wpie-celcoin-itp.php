@@ -182,8 +182,9 @@ final class WPIE_Celcoin_ITP {
         }
         $result = self::request('POST', '/baas/v1/open/itp/payment-initiation/callback', ['code'=>$code,'id_token'=>$id_token,'state'=>$state]);
         if (is_wp_error($result)) { return $result; }
-        if (!empty($result['id']) && !hash_equals((string)$correlation['itp_id'], (string)$result['id'])) { return new WP_Error('wpie_celcoin_callback_mismatch', 'A Celcoin retornou uma iniciação diferente da associada ao pedido.', ['status'=>409]); }
+        if (empty($result['id']) || !hash_equals((string)$correlation['itp_id'], (string)$result['id'])) { return new WP_Error('wpie_celcoin_callback_mismatch', 'A Celcoin retornou uma iniciação diferente da associada ao pedido.', ['status'=>409]); }
         $callback_url = (string)($result['url'] ?? '');
+        if ($callback_url === '') { return new WP_Error('wpie_celcoin_callback_empty', 'A Celcoin não retornou a URL de confirmação esperada.', ['status'=>502]); }
         $callback_query = [];
         parse_str((string)wp_parse_url($callback_url, PHP_URL_QUERY), $callback_query);
         if (!empty($callback_query['error'])) {
