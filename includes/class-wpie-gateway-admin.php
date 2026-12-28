@@ -179,6 +179,18 @@ final class WPIE_Gateway_Admin {
             $event_connect = wp_nonce_url(add_query_arg('event_id', $event->ID, admin_url('admin-post.php?action=wpie_admin_mp_connect')), 'wpie_organizer_mp_connect_' . $user_id . '_' . $event->ID);
             $html .= '</select> <input type="text" name="event_account_ref" value="' . esc_attr($event_account) . '" placeholder="ID da conta específica (opcional)"> <button type="submit">' . esc_html__('Salvar conta do evento', 'wp-ingresso-evento') . '</button> <a href="' . esc_url($event_connect) . '">' . esc_html__('Conectar conta deste evento via OAuth', 'wp-ingresso-evento') . '</a></p></form>';
         }
+        $pending_orders = get_posts(['post_type'=>'wpie_order','post_status'=>'publish','numberposts'=>100,'meta_key'=>'_wpie_order_status','meta_value'=>'pending_manual']);
+        $html .= '<h3>' . esc_html__('Pagamentos Pix aguardando conferência', 'wp-ingresso-evento') . '</h3>';
+        $has_pending = false;
+        foreach ($pending_orders as $order) {
+            $event_id=(int)get_post_meta($order->ID,'_wpie_event_id',true); $event=get_post($event_id);
+            if (!$event || (int)$event->post_author!==$user_id || get_post_meta($order->ID,'_wpie_payment_provider',true)!=='pix_manual') { continue; }
+            $has_pending = true; $amount=(int)get_post_meta($order->ID,'_wpie_total_cents',true);
+            $html .= '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_confirm_manual_payment"><input type="hidden" name="order_id" value="' . esc_attr($order->ID) . '">';
+            ob_start(); wp_nonce_field('wpie_confirm_manual_' . $order->ID); $html .= ob_get_clean();
+            $html .= '<p><strong>' . esc_html($event->post_title) . '</strong> — Pedido #' . esc_html($order->ID) . ' — ' . esc_html('R$ ' . number_format($amount/100,2,',','.')) . ' <button type="submit">' . esc_html__('Confirmar crédito recebido e emitir ingressos', 'wp-ingresso-evento') . '</button></p></form>';
+        }
+        if (!$has_pending) { $html .= '<p>' . esc_html__('Nenhum pagamento Pix aguardando conferência.', 'wp-ingresso-evento') . '</p>'; }
         return preg_replace('/<section class="wpie-account-content">.*?<\/section>/s', $html . '</section>', $output, 1) ?? $output;
     }
 
