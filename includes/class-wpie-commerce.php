@@ -296,6 +296,9 @@ final class WPIE_Commerce {
         $payload=[
             'items'=>$lines,'marketplace_fee'=>$fee_total/100,
             'external_reference'=>(string)$order_id,
+            'expires'=>true,
+            'expiration_date_from'=>gmdate('Y-m-d\\TH:i:s.000P'),
+            'expiration_date_to'=>gmdate('Y-m-d\\TH:i:s.000P',time()+30*MINUTE_IN_SECONDS),
             'notification_url'=>add_query_arg('order_id',$order_id,$callback),
             'back_urls'=>['success'=>add_query_arg('wpie_order','success',get_permalink($event)),'failure'=>add_query_arg('wpie_order','failure',get_permalink($event)),'pending'=>add_query_arg('wpie_order','pending',get_permalink($event))],
             'auto_return'=>'approved',
@@ -458,7 +461,18 @@ final class WPIE_Commerce {
         if (($payment['status']??'')!=='approved' || (string)($payment['external_reference']??'')!==(string)$order_id || (int)round(((float)($payment['transaction_amount']??0))*100)!==$expected || ($payment['currency_id']??'')!=='BRL' || ($seller_id && (string)($payment['collector_id']??'')!==$seller_id)) {
             return new WP_Error('wpie_payment_not_approved','O pagamento não corresponde a este pedido ou ainda não foi aprovado.',['status'=>409]);
         }
+        $order_status=get_post_meta($order_id,'_wpie_order_status',true);
+        if ($order_status !== 'pending') {
+            update_post_meta($order_id,'_wpie_late_payment_id',(string)$payment_id);
+            update_post_meta($order_id,'_wpie_order_status','paid_after_expiry_review');
+            wp_mail(get_option('admin_email'),__('Pagamento após expiração - WP Ingresso Eventos','wp-ingresso-evento'),
+                sprintf(__('O pedido %1$d recebeu pagamento aprovado (%2$s) após a reserva expirar. Nenhum ingresso foi emitido; verifique o pagamento e providencie o reembolso ou solução manual.','wp-ingresso-evento'),$order_id,$payment_id));
+            return new WP_Error('wpie_payment_after_expiry','Pagamento aprovado após expiração do pedido. A equipe foi notificada para análise.',['status'=>409]);
+        }
         $this->mark_order_paid($order_id,(string)$payment_id);
+        if (get_post_meta($order_id,'_wpie_order_status',true)!=='paid') {
+            return new WP_Error('wpie_order_state_conflict','Não foi possível confirmar o pedido de forma segura.',['status'=>409]);
+        }
         return rest_ensure_response(['received'=>true,'paid'=>true]);
     }
 
