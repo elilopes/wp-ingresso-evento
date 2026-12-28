@@ -39,7 +39,17 @@ final class WPIE_Gateway_Admin {
         return is_string($plain) ? $plain : '';
     }
 
-    public static function platform_credential(string $provider, string $field): string {\n        $all = get_option('wpie_gateway_admin', []);\n        $encoded = (string)($all[$provider][$field] ?? '');\n        if ($encoded === '' || !function_exists('openssl_decrypt')) { return ''; }\n        $raw = base64_decode($encoded, true);\n        if ($raw === false || strlen($raw) < 29) { return ''; }\n        $plain = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', hash('sha256', wp_salt('auth'), true), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));\n        return is_string($plain) ? $plain : '';\n    }\n\n    private function settings(): array {
+    public static function platform_credential(string $provider, string $field): string {
+        $all = get_option('wpie_gateway_admin', []);
+        $encoded = (string)($all[$provider][$field] ?? '');
+        if ($encoded === '' || !function_exists('openssl_decrypt')) { return ''; }
+        $raw = base64_decode($encoded, true);
+        if ($raw === false || strlen($raw) < 29) { return ''; }
+        $plain = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', hash('sha256', wp_salt('auth'), true), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+        return is_string($plain) ? $plain : '';
+    }
+
+    private function settings(): array {
         $settings = get_option('wpie_gateway_admin', []);
         return is_array($settings) ? $settings : [];
     }
@@ -141,7 +151,8 @@ final class WPIE_Gateway_Admin {
             ob_start(); wp_nonce_field('wpie_save_receivers_' . $user_id); $html .= ob_get_clean();
             $html .= '<p><strong>' . esc_html($event->post_title) . '</strong> <select name="event_provider"><option value="inherit" ' . selected($selected_provider, 'inherit', false) . '>Herdar conta padrão</option>';
             foreach (self::PROVIDERS as $key => $name) { $html .= '<option value="' . esc_attr($key) . '" ' . selected($selected_provider, $key, false) . '>' . esc_html($name) . '</option>'; }
-            $event_connect = wp_nonce_url(add_query_arg('event_id', $event->ID, admin_url('admin-post.php?action=wpie_admin_mp_connect')), 'wpie_organizer_mp_connect_' . $user_id . '_' . $event->ID);\n            $html .= '</select> <button type="submit">' . esc_html__('Salvar conta do evento', 'wp-ingresso-evento') . '</button> <a href="' . esc_url($event_connect) . '">' . esc_html__('Conectar conta deste evento via OAuth', 'wp-ingresso-evento') . '</a></p></form>';
+            $event_connect = wp_nonce_url(add_query_arg('event_id', $event->ID, admin_url('admin-post.php?action=wpie_admin_mp_connect')), 'wpie_organizer_mp_connect_' . $user_id . '_' . $event->ID);
+            $html .= '</select> <button type="submit">' . esc_html__('Salvar conta do evento', 'wp-ingresso-evento') . '</button> <a href="' . esc_url($event_connect) . '">' . esc_html__('Conectar conta deste evento via OAuth', 'wp-ingresso-evento') . '</a></p></form>';
         }
         return preg_replace('/<section class="wpie-account-content">.*?<\/section>/s', $html . '</section>', $output, 1) ?? $output;
     }
@@ -184,7 +195,10 @@ final class WPIE_Gateway_Admin {
     public function start_mp_oauth(): void {
         if (!is_user_logged_in() || !current_user_can('edit_posts')) { wp_die(esc_html__('Acesso não autorizado.', 'wp-ingresso-evento'), 403); }
         $user_id = get_current_user_id();
-        $event_id = absint($_GET['event_id'] ?? 0);\n        $nonce_action = 'wpie_organizer_mp_connect_' . $user_id . ($event_id ? '_' . $event_id : '');\n        if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['_wpnonce'] ?? '')), $nonce_action)) { wp_die(esc_html__('Solicitação inválida.', 'wp-ingresso-evento'), 403); }\n        if ($event_id) { $event = get_post($event_id); if (!$event || $event->post_type !== 'wpie_event' || (int)$event->post_author !== $user_id) { wp_die(esc_html__('Evento inválido.', 'wp-ingresso-evento'), 403); } }
+        $event_id = absint($_GET['event_id'] ?? 0);
+        $nonce_action = 'wpie_organizer_mp_connect_' . $user_id . ($event_id ? '_' . $event_id : '');
+        if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['_wpnonce'] ?? '')), $nonce_action)) { wp_die(esc_html__('Solicitação inválida.', 'wp-ingresso-evento'), 403); }
+        if ($event_id) { $event = get_post($event_id); if (!$event || $event->post_type !== 'wpie_event' || (int)$event->post_author !== $user_id) { wp_die(esc_html__('Evento inválido.', 'wp-ingresso-evento'), 403); } }
         $s = $this->settings()['mercadopago'] ?? [];
         $client_id = $this->decrypt((string)($s['client_id'] ?? ''));
         if (!$client_id) { wp_die(esc_html__('O administrador ainda não cadastrou o Client ID do Mercado Pago.', 'wp-ingresso-evento'), 409); }
