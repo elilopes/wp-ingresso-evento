@@ -11,9 +11,13 @@ final class WPIE_Gateway_Admin {
         'asaas' => 'Asaas',
         'pagbank' => 'PagBank',
         'pagarme' => 'Pagar.me',
+        'picpay' => 'PicPay Empresas / Carteira PicPay',
+        'infinitepay' => 'InfinitePay',
+        'stone' => 'Stone / Pagar.me v5',
+        'ton' => 'Ton (sem API pública de checkout confirmada)',
         'celcoin_itp' => 'Celcoin Open Finance (ITP)',
     ];
-    private const LIVE_ADAPTERS = ['mercadopago'];
+    private const LIVE_ADAPTERS = ['mercadopago','picpay','infinitepay','stone'];
 
     public function __construct() {
         add_action('admin_menu', [$this, 'admin_menu'], 30);
@@ -83,12 +87,12 @@ final class WPIE_Gateway_Admin {
             echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][technical_approved]" value="1" ' . checked(!empty($p['technical_approved']), true, false) . '> Homologação técnica concluída (credenciais, split, webhook e validação testados)</label></p>';
             $adapter = in_array($key, self::LIVE_ADAPTERS, true);
             echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][enabled]" value="1" ' . checked(!empty($p['enabled']), true, false) . ' ' . disabled(!$adapter, true, false) . '> Habilitar este gateway para novas vendas</label></p>';
-            $ready = $adapter && !empty($p['enabled']) && !empty($p['commercial_approved']) && !empty($p['technical_approved']) && !empty($p['client_id']) && !empty($p['client_secret']);
+            $ready = $adapter && !empty($p['enabled']) && !empty($p['commercial_approved']) && !empty($p['technical_approved']);
             echo '<p><strong>' . ($adapter ? esc_html__('Adaptador de checkout presente no código', 'wp-ingresso-evento') : esc_html__('Adaptador de checkout ainda não implementado', 'wp-ingresso-evento')) . '</strong> — ';
             echo ($ready ? '<span style="color:green">Gateway habilitado no painel. Execute a homologação ponta a ponta antes de operar em produção.</span>' : '<span style="color:#996800">Não habilitado para vendas até cumprir os requisitos.</span>') . '</p>';
             echo '<p><label><input type="checkbox" disabled ' . checked($ready && $adapter, true, false) . '> Disponível no checkout (controle automático; não pode ser forçado manualmente)</label></p>';
         }
-        echo '<p class="description">' . esc_html__('A aprovação comercial não substitui a homologação técnica. Asaas, PagBank e Pagar.me ficam registrados, mas não aparecem no checkout enquanto seus adaptadores de cobrança, split, webhook, estorno e conciliação não estiverem implementados e testados.', 'wp-ingresso-evento') . '</p>';
+        echo '<p class="description">' . esc_html__('A aprovação comercial não substitui a homologação técnica. Asaas, PagBank e Pagar.me legado continuam indisponíveis. PicPay, InfinitePay e Stone exigem credenciais próprias do organizador e confirmação real por API; a habilitação administrativa não substitui homologação do contrato. Ton permanece indisponível por falta de API pública de checkout documentada.', 'wp-ingresso-evento') . '</p>';
         submit_button(__('Salvar configurações de gateways', 'wp-ingresso-evento'));
         echo '</form><hr><h2>' . esc_html__('Open Finance — iniciação de pagamentos', 'wp-ingresso-evento') . '</h2>';
         echo '<p>' . esc_html__('Parceiro implementado: Celcoin — Open Finance as a Service / Pagamento Instantâneo ITP com redirecionamento. O checkout só é liberado após credenciais, contrato, brandId, URL de retorno registrada e segredo de webhook.', 'wp-ingresso-evento') . '</p>';
@@ -196,11 +200,20 @@ final class WPIE_Gateway_Admin {
             $profile = is_array($profiles[$key] ?? null) ? $profiles[$key] : [];
             $html .= '<fieldset><legend>' . esc_html($name) . '</legend>';
             $fields = ['account_id' => 'ID da conta recebedora', 'recipient_id' => 'ID do recebedor / wallet ID / recipient ID', 'account_email' => 'E-mail da conta (identificação)', 'pix_key' => 'Chave Pix para recebimento manual', 'pix_name' => 'Nome do titular da chave Pix', 'pix_city' => 'Cidade do recebedor'];
+            if ($key === 'picpay') { $fields = ['picpay_client_id'=>'PicPay Client ID', 'picpay_client_secret'=>'PicPay Client Secret', 'picpay_seller_token'=>'PicPay x-seller-token (webhook)']; }
+            if ($key === 'infinitepay') { $fields = ['infinitepay_handle'=>'InfiniteTag (sem $)', 'infinitepay_api_key'=>'InfinitePay API Key (opcional; necessária para opções avançadas)']; }
+            if ($key === 'stone') { $fields = ['stone_secret_key'=>'Stone/Pagar.me Secret Key']; }
             if ($key === 'celcoin_itp') { $fields = ['itp_cpf_cnpj'=>'CPF/CNPJ do recebedor', 'itp_name'=>'Nome do titular da conta', 'itp_pix_key'=>'Chave Pix do recebedor', 'itp_account_type'=>'Tipo de conta (CACC/SVGS/TRAN)', 'itp_ispb'=>'ISPB (8 dígitos)', 'itp_issuer'=>'Agência', 'itp_account_number'=>'Número da conta com dígito']; }
             foreach ($fields as $field => $label) {
                 $field_value = (string)($profile[$field] ?? '');
-                if ($key === 'celcoin_itp' && strpos($field, 'itp_') === 0 && $field_value !== '') { $field_value = WPIE_Celcoin_ITP::decrypt($field_value); }
-                $html .= '<p><label>' . esc_html($label) . '<br><input class="regular-text" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="' . esc_attr($field_value) . '"></label></p>';
+                $is_secret = in_array($field, ['picpay_client_secret','picpay_seller_token','infinitepay_api_key','stone_secret_key'], true);
+                if (($key === 'celcoin_itp' && strpos($field, 'itp_') === 0) || $is_secret || in_array($field, ['picpay_client_id','infinitepay_handle'], true)) {
+                    if ($field_value !== '') { $field_value = WPIE_Celcoin_ITP::decrypt($field_value); }
+                }
+                $input_type = $is_secret || in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_api_key','stone_secret_key'], true) ? 'password' : 'text';
+                $placeholder = $is_secret && !empty($profile[$field]) ? 'Credencial salva — deixe vazio para manter' : '';
+                $display_value = $is_secret ? '' : $field_value;
+                $html .= '<p><label>' . esc_html($label) . '<br><input class="regular-text" type="' . esc_attr($input_type) . '" autocomplete="new-password" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="' . esc_attr($display_value) . '" placeholder="' . esc_attr($placeholder) . '"></label></p>';
             }
             $html .= '</fieldset>';
         }
@@ -261,6 +274,8 @@ final class WPIE_Gateway_Admin {
             if (!isset(self::PROVIDERS[$provider])) { $provider = 'mercadopago'; }
             update_user_meta($user_id, '_wpie_receiver_provider', $provider);
             $profiles = is_array($_POST['profiles'] ?? null) ? wp_unslash($_POST['profiles']) : [];
+            $old_profiles = get_user_meta($user_id, '_wpie_receiver_profiles', true);
+            if (!is_array($old_profiles)) { $old_profiles = []; }
             $clean = [];
             foreach (self::PROVIDERS as $key => $name) {
                 $row = is_array($profiles[$key] ?? null) ? $profiles[$key] : [];
@@ -279,6 +294,12 @@ final class WPIE_Gateway_Admin {
                     'itp_issuer' => WPIE_Celcoin_ITP::encrypt(preg_replace('/\\D+/', '', (string)($row['itp_issuer'] ?? ''))),
                     'itp_account_number' => WPIE_Celcoin_ITP::encrypt(sanitize_text_field($row['itp_account_number'] ?? '')),
                 ];
+                foreach (['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key'] as $secret_field) {
+                    $raw_secret = trim(sanitize_text_field((string)($row[$secret_field] ?? '')));
+                    $clean[$key][$secret_field] = $raw_secret !== ''
+                        ? WPIE_Celcoin_ITP::encrypt($raw_secret)
+                        : (string)($old_profiles[$key][$secret_field] ?? '');
+                }
             }
             update_user_meta($user_id, '_wpie_receiver_profiles', $clean);
             // Keep the legacy Mercado Pago seller identifier in sync with its receiver profile.
