@@ -85,7 +85,7 @@ final class WPIE_Extra_Gateways {
         if (is_wp_error($current)) { return $current; }
         if (($current['status'] ?? '') === 'COMPLETED') { $captured = $current; }
         elseif (($current['status'] ?? '') === 'APPROVED') {
-            $captured = self::request('POST',$base.'/v2/checkout/orders/'.rawurlencode($paypal_order_id).'/capture',$headers,[]);
+            $captured = self::request('POST',$base.'/v2/checkout/orders/'.rawurlencode($paypal_order_id).'/capture',$headers,null);
             if (is_wp_error($captured)) {
                 // A previous concurrent callback may have captured it; retrieve authoritative state once.
                 $captured = self::request('GET',$base.'/v2/checkout/orders/'.rawurlencode($paypal_order_id),['Authorization'=>'Bearer '.$token]);
@@ -107,7 +107,10 @@ final class WPIE_Extra_Gateways {
         return ['capture_id'=>(string)($capture['id'] ?? $paypal_order_id),'status'=>'COMPLETED'];
     }
 
-    public static function verify_paypal_webhook(WP_REST_Request $request, array $profile): bool {
+    public static function verify_paypal_webhook(int $order_id, WP_REST_Request $request): bool {
+        $user_id = absint(get_post_meta($order_id,'_wpie_paypal_user_id',true));
+        $event_id = absint(get_post_meta($order_id,'_wpie_event_id',true));
+        $profile = self::profile($user_id,'paypal',$event_id);
         $webhook_id = self::secret((string)($profile['paypal_webhook_id'] ?? ''));
         if (!$webhook_id) { return false; }
         $token = self::paypal_token($profile);
