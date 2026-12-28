@@ -882,7 +882,9 @@ final class WPIE_Commerce {
             if (isset($_GET['wpie_payment_saved'])) { echo '<p class="wpie-notice">'.esc_html__('Configuração de pagamento do evento salva.','wp-ingresso-evento').'</p>'; }
             $payment_scope=get_user_meta($user->ID,'_wpie_payment_scope',true)?:'all_events';
             foreach($events as $event) {
-                echo '<article class="wpie-organizer-event"><h3><a href="'.esc_url(get_permalink($event)).'">'.esc_html($event->post_title).'</a></h3><p>'.esc_html(get_post_status_object($event->post_status)->label).'</p>';
+                $event_url=get_permalink($event);
+                echo '<article class="wpie-organizer-event wpie-printable" data-wpie-printable><h3><a href="'.esc_url($event_url).'">'.esc_html($event->post_title).'</a></h3><p>'.esc_html(get_post_status_object($event->post_status)->label).'</p>';
+                echo $this->render_share_print_actions($event->post_title,$event_url,'event');
                 if ($payment_scope==='per_event') {
                     $provider=get_post_meta($event->ID,'_wpie_payment_provider',true)?:'inherit';
                     $event_token=get_post_meta($event->ID,'_wpie_mp_access_token',true);
@@ -925,13 +927,29 @@ final class WPIE_Commerce {
                 $token=$this->decrypt((string)get_post_meta($ticket->ID,'_wpie_token_encrypted',true));
                 $payload=$token ? add_query_arg(['ticket'=>get_post_meta($ticket->ID,'_wpie_serial',true),'key'=>$token],home_url('/')) : '';
                 $qr=$payload ? $this->qr_data_uri($payload) : '';
-                echo '<article class="wpie-ticket"><strong>'.esc_html(get_post_meta($ticket->ID,'_wpie_serial',true)).'</strong><p>'.esc_html(get_the_title((int)get_post_meta($ticket->ID,'_wpie_event_id',true))).' — '.esc_html(get_post_meta($ticket->ID,'_wpie_sector',true)).'</p><p>'.esc_html(get_post_meta($ticket->ID,'_wpie_ticket_status',true)).'</p>';
+                $serial=(string)get_post_meta($ticket->ID,'_wpie_serial',true);
+                $event_id=(int)get_post_meta($ticket->ID,'_wpie_event_id',true);
+                $event_title=get_the_title($event_id);
+                echo '<article class="wpie-ticket wpie-printable" data-wpie-printable><strong>'.esc_html($serial).'</strong><p>'.esc_html($event_title).' — '.esc_html(get_post_meta($ticket->ID,'_wpie_sector',true)).'</p><p>'.esc_html(get_post_meta($ticket->ID,'_wpie_ticket_status',true)).'</p>';
+                echo $this->render_share_print_actions($event_title.' — Ingresso '.$serial,get_permalink($event_id),'ticket');
                 if($qr) echo '<img class="wpie-ticket-qr" alt="'.esc_attr__('QR Code do ingresso','wp-ingresso-evento').'" src="'.esc_attr($qr).'">';
                 echo '</article>';
             }
             if(!$tickets) echo '<p>'.esc_html__('Você ainda não possui ingressos.','wp-ingresso-evento').'</p>';
         }
-        echo '</section>'; return (string)ob_get_clean();
+        echo '</section>';
+        echo '<style>@media print{body.wpie-print-mode *{visibility:hidden!important}body.wpie-print-mode .wpie-printable.wpie-print-active,body.wpie-print-mode .wpie-printable.wpie-print-active *{visibility:visible!important}body.wpie-print-mode .wpie-printable.wpie-print-active{position:absolute!important;left:0!important;top:0!important;width:100%!important;margin:0!important;padding:24px!important;box-sizing:border-box!important;background:#fff!important;color:#000!important;box-shadow:none!important}body.wpie-print-mode .wpie-action-tools{display:none!important}body.wpie-print-mode .wpie-ticket-qr{max-width:260px!important}}</style>';
+        echo '<script>(function(){if(window.wpieSharePrintReady)return;window.wpieSharePrintReady=true;document.addEventListener("click",async function(e){var b=e.target.closest("[data-wpie-action]");if(!b)return;var card=b.closest("[data-wpie-printable]");var action=b.getAttribute("data-wpie-action");if(action==="share"){var data={title:b.getAttribute("data-title")||document.title,text:b.getAttribute("data-text")||"",url:b.getAttribute("data-url")||location.href};try{if(navigator.share){await navigator.share(data);}else if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(data.text+" "+data.url);b.setAttribute("aria-label","Link copiado");b.title="Link copiado";}else{window.prompt("Copie o link",data.url);}}catch(err){if(err&&err.name!=="AbortError")window.prompt("Copie o link",data.url);}return;}if(!card)return;document.querySelectorAll(".wpie-print-active").forEach(function(x){x.classList.remove("wpie-print-active")});card.classList.add("wpie-print-active");document.body.classList.add("wpie-print-mode");if(action==="pdf")card.setAttribute("data-pdf-export","1");window.print();setTimeout(function(){card.classList.remove("wpie-print-active");card.removeAttribute("data-pdf-export");document.body.classList.remove("wpie-print-mode")},500);});window.addEventListener("afterprint",function(){document.querySelectorAll(".wpie-print-active").forEach(function(x){x.classList.remove("wpie-print-active");x.removeAttribute("data-pdf-export")});document.body.classList.remove("wpie-print-mode")});})();</script>';
+        return (string)ob_get_clean();
+    }
+
+    private function render_share_print_actions(string $title,string $url,string $kind): string {
+        $share_text=$kind==='ticket'?__('Ingresso digital. Não compartilhe o QR Code ou o código de validação.','wp-ingresso-evento'):$title;
+        $html='<div class="wpie-action-tools" role="group" aria-label="'.esc_attr__('Ações','wp-ingresso-evento').'">';
+        $html.='<button type="button" class="wpie-icon-action" data-wpie-action="share" data-title="'.esc_attr($title).'" data-text="'.esc_attr($share_text).'" data-url="'.esc_url($url).'" aria-label="'.esc_attr__('Compartilhar','wp-ingresso-evento').'" title="'.esc_attr__('Compartilhar','wp-ingresso-evento').'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M5 13v7h14v-7"/></svg></button>';
+        $html.='<button type="button" class="wpie-icon-action" data-wpie-action="print" aria-label="'.esc_attr__('Imprimir','wp-ingresso-evento').'" title="'.esc_attr__('Imprimir','wp-ingresso-evento').'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg></button>';
+        $html.='<button type="button" class="wpie-icon-action" data-wpie-action="pdf" aria-label="'.esc_attr__('Salvar em PDF','wp-ingresso-evento').'" title="'.esc_attr__('Salvar em PDF','wp-ingresso-evento').'"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6zM14 2v6h6M8 17h2a1.5 1.5 0 0 0 0-3H8v6m5 0v-6h1a3 3 0 0 1 0 6h-1m5-6h3m-3 3h2"/></svg></button></div>';
+        return $html;
     }
 
     private function qr_data_uri(string $payload): string {
