@@ -226,7 +226,7 @@ final class WPIE_Gateway_Admin {
             }
             $html .= '</fieldset>';
         }
-        $html .= '<p class="description">' . esc_html__('IDs e e-mail identificam o recebedor, mas não autorizam acesso nem comprovam aprovação/KYC. A chave Pix é usada somente para recebimento manual, sem confirmação automática e sem split automático da taxa. Não informe senhas, tokens privados ou códigos temporários neste formulário. Para Mercado Pago, use o botão OAuth abaixo.', 'wp-ingresso-evento') . '</p>';
+        $html .= '<p class="description">' . esc_html__('IDs e e-mail identificam o recebedor, mas não substituem onboarding ou KYC. A chave Pix é usada somente para recebimento manual. As credenciais próprias de PicPay, InfinitePay e Stone devem ser inseridas somente nos campos específicos de cada provedor; elas são criptografadas no servidor. Nunca informe senha de acesso ao aplicativo bancário, códigos temporários ou credenciais da plataforma. Para Mercado Pago, use o botão OAuth abaixo.', 'wp-ingresso-evento') . '</p>';
         $html .= '<button class="wpie-button" type="submit">' . esc_html__('Salvar contas recebedoras', 'wp-ingresso-evento') . '</button></form>';
         $connect = wp_nonce_url(admin_url('admin-post.php?action=wpie_admin_mp_connect'), 'wpie_organizer_mp_connect_' . $user_id);
         $html .= '<p><a class="wpie-button" href="' . esc_url($connect) . '">' . esc_html__('Conectar Mercado Pago com autorização OAuth', 'wp-ingresso-evento') . '</a></p>';
