@@ -19,6 +19,8 @@ final class WPIE_Commerce {
         add_filter('the_content', [$this, 'append_purchase_form'], 30);
         add_action('admin_post_wpie_buy', [$this, 'create_checkout']);
         add_action('admin_post_wpie_save_discount', [$this, 'save_discount_code']);
+        add_action('admin_post_wpie_save_payment_settings', [$this, 'save_payment_settings']);
+        add_action('admin_post_wpie_save_event_payment', [$this, 'save_event_payment']);
         add_action('admin_post_nopriv_wpie_buy', [$this, 'require_login']);
         add_action('admin_post_wpie_mp_connect', [$this, 'start_oauth']);
         add_action('admin_post_nopriv_wpie_mp_oauth_callback', [$this, 'oauth_callback']);
@@ -342,7 +344,7 @@ final class WPIE_Commerce {
             $this->mark_order_paid($order_id, 'free');
             wp_safe_redirect(add_query_arg('wpie_order','free',get_permalink($event_id))); exit;
         }
-        $organizer_token = $this->get_organizer_token((int)$event->post_author);
+        $organizer_token = $this->get_organizer_token((int)$event->post_author, $event_id);
         if (!$organizer_token) {
             $this->release_inventory($event_id,$items);
             if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id,$discount_code_key,$discounted_quantity); }
@@ -558,7 +560,17 @@ final class WPIE_Commerce {
         return is_string($plain)?$plain:'';
     }
 
-    private function get_organizer_token(int $user_id): string {
+    private function get_organizer_token(int $user_id, int $event_id = 0): string {
+        $per_event = get_user_meta($user_id, '_wpie_payment_scope', true) === 'per_event';
+        if ($per_event) {
+            if (!$event_id || get_post_meta($event_id, '_wpie_payment_provider', true) !== 'mercadopago') { return ''; }
+            $event_token = $this->decrypt((string)get_post_meta($event_id, '_wpie_mp_access_token', true));
+            return $event_token;
+        }
+        $auth_method = get_user_meta($user_id, '_wpie_mp_auth_method', true) ?: 'oauth';
+        if ($auth_method === 'api_key') {
+            return $this->decrypt((string)get_user_meta($user_id, '_wpie_mp_api_token', true));
+        }
         $expires=(int)get_user_meta($user_id,'_wpie_mp_token_expires',true);
         $token=$this->decrypt((string)get_user_meta($user_id,'_wpie_mp_access_token',true));
         if ($token && $expires > time()+300) { return $token; }
@@ -579,12 +591,66 @@ final class WPIE_Commerce {
         return $data['access_token'];
     }
 
+    public function save_payment_settings(): void {
+        if (!is_user_logged_in() || !current_user_can('edit_posts')) { wp_die(esc_html__('Acesso não autorizado.','wp-ingresso-evento'),403); }
+        $user_id=get_current_user_id();
+        $nonce=sanitize_text_field(wp_unslash($_POST['wpie_payment_nonce']??''));
+        if (!wp_verify_nonce($nonce,'wpie_payment_settings_'.$user_id)) { wp_die(esc_html__('Sessão expirada. Atualize a página e tente novamente.','wp-ingresso-evento'),403); }
+        $scope=sanitize_key(wp_unslash($_POST['payment_scope']??'all_events'));
+        if (!in_array($scope,['all_events','per_event'],true)) { $scope='all_events'; }
+        update_user_meta($user_id,'_wpie_payment_scope',$scope);
+        $method=sanitize_key(wp_unslash($_POST['mp_auth_method']??'oauth'));
+        if (!in_array($method,['oauth','api_key'],true)) { $method='oauth'; }
+        update_user_meta($user_id,'_wpie_mp_auth_method',$method);
+        $api_token=trim((string)wp_unslash($_POST['mp_api_token']??''));
+        if ($api_token!=='') { update_user_meta($user_id,'_wpie_mp_api_token',$this->encrypt(sanitize_text_field($api_token))); }
+        $seller_id=sanitize_text_field(wp_unslash($_POST['mp_seller_id']??''));
+        if ($seller_id!=='') { update_user_meta($user_id,'_wpie_mp_user_id',$seller_id); }
+        if (!empty($_POST['clear_mp_api_token'])) { delete_user_meta($user_id,'_wpie_mp_api_token'); }
+        wp_safe_redirect(add_query_arg('wpie_payment_saved','1',wp_get_referer()?:home_url('/'))); exit;
+    }
+
+    public function save_event_payment(): void {
+        if (!is_user_logged_in()) { auth_redirect(); exit; }
+        $event_id=absint($_POST['event_id']??0); $event=get_post($event_id);
+        $nonce=sanitize_text_field(wp_unslash($_POST['wpie_event_payment_nonce']??''));
+        if (!$event || $event->post_type!=='wpie_event' || (int)$event->post_author!==get_current_user_id() ||
+            !current_user_can('edit_post',$event_id) || !wp_verify_nonce($nonce,'wpie_event_payment_'.$event_id)) {
+            wp_die(esc_html__('Não foi possível validar a configuração de pagamento do evento.','wp-ingresso-evento'),403);
+        }
+        $provider=sanitize_key(wp_unslash($_POST['event_payment_provider']??''));
+        if (!in_array($provider,['inherit','mercadopago'],true)) { $provider='inherit'; }
+        update_post_meta($event_id,'_wpie_payment_provider',$provider==='inherit'?'':$provider);
+        if ($provider==='mercadopago') {
+            $api_token=trim((string)wp_unslash($_POST['event_mp_api_token']??''));
+            if ($api_token!=='') { update_post_meta($event_id,'_wpie_mp_access_token',$this->encrypt(sanitize_text_field($api_token))); }
+            $seller_id=sanitize_text_field(wp_unslash($_POST['event_mp_seller_id']??''));
+            if ($seller_id!=='') { update_post_meta($event_id,'_wpie_mp_user_id',$seller_id); }
+            if (!empty($_POST['clear_event_mp_api_token'])) { delete_post_meta($event_id,'_wpie_mp_access_token'); }
+        } else {
+            delete_post_meta($event_id,'_wpie_mp_access_token');
+            delete_post_meta($event_id,'_wpie_mp_refresh_token');
+            delete_post_meta($event_id,'_wpie_mp_token_expires');
+            delete_post_meta($event_id,'_wpie_mp_user_id');
+        }
+        wp_safe_redirect(add_query_arg(['wpie_tab'=>'eventos','wpie_payment_saved'=>'1'],wp_get_referer()?:home_url('/'))); exit;
+    }
+
     public function start_oauth(): void {
         if (!is_user_logged_in() || !current_user_can('edit_posts')) { wp_die(esc_html__('Acesso não autorizado.','wp-ingresso-evento'),403); }
         $client_id=defined('WPIE_MP_CLIENT_ID')?WPIE_MP_CLIENT_ID:'';
         if (!$client_id) { wp_die(esc_html__('Configure WPIE_MP_CLIENT_ID e WPIE_MP_CLIENT_SECRET no wp-config.php.','wp-ingresso-evento'),500); }
         $state=wp_generate_password(40,false,false);
-        set_transient('wpie_mp_oauth_'.hash('sha256',$state),get_current_user_id(),10*MINUTE_IN_SECONDS);
+        $event_id=absint($_GET['event_id']??0);
+        $redirect=wp_get_referer()?:home_url('/');
+        if ($event_id) {
+            $nonce=sanitize_text_field(wp_unslash($_GET['_wpnonce']??''));
+            $event=get_post($event_id);
+            if (!$event || $event->post_type!=='wpie_event' || (int)$event->post_author!==get_current_user_id() || !wp_verify_nonce($nonce,'wpie_event_mp_'.$event_id)) {
+                wp_die(esc_html__('Evento inválido para conectar o recebimento.','wp-ingresso-evento'),403);
+            }
+        }
+        set_transient('wpie_mp_oauth_'.hash('sha256',$state),['user_id'=>get_current_user_id(),'event_id'=>$event_id,'redirect'=>$redirect],10*MINUTE_IN_SECONDS);
         $redirect=admin_url('admin-post.php?action=wpie_mp_oauth_callback');
         $url=add_query_arg(['client_id'=>$client_id,'response_type'=>'code','platform_id'=>'mp','state'=>$state,'redirect_uri'=>$redirect],'https://auth.mercadopago.com/authorization');
         wp_redirect(esc_url_raw($url)); exit;
@@ -592,8 +658,10 @@ final class WPIE_Commerce {
 
     public function oauth_callback(): void {
         $state=sanitize_text_field(wp_unslash($_GET['state']??'')); $code=sanitize_text_field(wp_unslash($_GET['code']??''));
-        $user_id=(int)get_transient('wpie_mp_oauth_'.hash('sha256',$state));
+        $oauth_data=get_transient('wpie_mp_oauth_'.hash('sha256',$state));
         delete_transient('wpie_mp_oauth_'.hash('sha256',$state));
+        $user_id=is_array($oauth_data)?absint($oauth_data['user_id']??0):absint($oauth_data);
+        $event_id=is_array($oauth_data)?absint($oauth_data['event_id']??0):0;
         if (!$user_id || !$code) { wp_die(esc_html__('Autorização Mercado Pago inválida ou expirada.','wp-ingresso-evento'),403); }
         $client_id=defined('WPIE_MP_CLIENT_ID')?WPIE_MP_CLIENT_ID:'';
         $secret=defined('WPIE_MP_CLIENT_SECRET')?WPIE_MP_CLIENT_SECRET:'';
@@ -603,11 +671,21 @@ final class WPIE_Commerce {
         if (is_wp_error($response)) { wp_die(esc_html($response->get_error_message()),502); }
         $data=json_decode(wp_remote_retrieve_body($response),true);
         if (wp_remote_retrieve_response_code($response)>=300 || empty($data['access_token'])) { wp_die(esc_html__('Não foi possível concluir a autorização do Mercado Pago.','wp-ingresso-evento'),502); }
-        update_user_meta($user_id,'_wpie_mp_access_token',$this->encrypt($data['access_token']));
-        if (!empty($data['refresh_token'])) { update_user_meta($user_id,'_wpie_mp_refresh_token',$this->encrypt($data['refresh_token'])); }
-        update_user_meta($user_id,'_wpie_mp_token_expires',time()+absint($data['expires_in']??0));
-        update_user_meta($user_id,'_wpie_mp_user_id',sanitize_text_field((string)($data['user_id']??'')));
-        wp_safe_redirect(add_query_arg('wpie_mp_connected','1',get_author_posts_url($user_id))); exit;
+        if ($event_id) {
+            update_post_meta($event_id,'_wpie_mp_access_token',$this->encrypt($data['access_token']));
+            update_post_meta($event_id,'_wpie_mp_refresh_token',$this->encrypt($data['refresh_token']??''));
+            update_post_meta($event_id,'_wpie_mp_token_expires',time()+absint($data['expires_in']??0));
+            update_post_meta($event_id,'_wpie_mp_user_id',sanitize_text_field((string)($data['user_id']??'')));
+            update_post_meta($event_id,'_wpie_payment_provider','mercadopago');
+        } else {
+            update_user_meta($user_id,'_wpie_mp_access_token',$this->encrypt($data['access_token']));
+            if (!empty($data['refresh_token'])) { update_user_meta($user_id,'_wpie_mp_refresh_token',$this->encrypt($data['refresh_token'])); }
+            update_user_meta($user_id,'_wpie_mp_token_expires',time()+absint($data['expires_in']??0));
+            update_user_meta($user_id,'_wpie_mp_user_id',sanitize_text_field((string)($data['user_id']??'')));
+            update_user_meta($user_id,'_wpie_mp_auth_method','oauth');
+        }
+        $redirect=is_array($oauth_data)?(string)($oauth_data['redirect']??''):get_author_posts_url($user_id);
+        wp_safe_redirect(add_query_arg('wpie_mp_connected','1',$redirect?:home_url('/'))); exit;
     }
 
     public function register_routes(): void {
@@ -626,13 +704,15 @@ final class WPIE_Commerce {
         $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
         $event=get_post($event_id);
         if (!$event) { return new WP_Error('wpie_order_not_found','Pedido não encontrado.',['status'=>404]); }
-        $token=$this->get_organizer_token((int)$event->post_author);
+        $token=$this->get_organizer_token((int)$event->post_author,(int)$event->ID);
         if (!$token) { return new WP_Error('wpie_seller_not_connected','Conta do organizador não conectada.',['status'=>409]); }
         $response=wp_remote_get('https://api.mercadopago.com/v1/payments/'.rawurlencode($payment_id),['timeout'=>20,'headers'=>['Authorization'=>'Bearer '.$token]]);
         if (is_wp_error($response) || wp_remote_retrieve_response_code($response)!==200) { return new WP_Error('wpie_payment_lookup_failed','Não foi possível confirmar o pagamento no Mercado Pago.',['status'=>502]); }
         $payment=json_decode(wp_remote_retrieve_body($response),true);
         $expected=(int)get_post_meta($order_id,'_wpie_total_cents',true);
-        $seller_id=(string)get_user_meta((int)$event->post_author,'_wpie_mp_user_id',true);
+        $seller_id=get_user_meta((int)$event->post_author,'_wpie_payment_scope',true)==='per_event'
+            ? (string)get_post_meta((int)$event->ID,'_wpie_mp_user_id',true)
+            : (string)get_user_meta((int)$event->post_author,'_wpie_mp_user_id',true);
         if (($payment['status']??'')!=='approved' || (string)($payment['external_reference']??'')!==(string)$order_id || (int)round(((float)($payment['transaction_amount']??0))*100)!==$expected || ($payment['currency_id']??'')!=='BRL' || ($seller_id && (string)($payment['collector_id']??'')!==$seller_id)) {
             return new WP_Error('wpie_payment_not_approved','O pagamento não corresponde a este pedido ou ainda não foi aprovado.',['status'=>409]);
         }
@@ -684,14 +764,45 @@ final class WPIE_Commerce {
         echo '</nav><section class="wpie-account-content">';
         if($tab==='dados') {
             echo '<h2>'.esc_html($tabs[$tab]).'</h2><p>'.esc_html($user->display_name).' — '.esc_html($user->user_email).'</p><p><a href="'.esc_url(get_edit_user_link($user->ID)).'">'.esc_html__('Editar perfil','wp-ingresso-evento').'</a></p>';
+            $scope=get_user_meta($user->ID,'_wpie_payment_scope',true)?:'all_events';
+            $auth_method=get_user_meta($user->ID,'_wpie_mp_auth_method',true)?:'oauth';
+            $connected=(bool)get_user_meta($user->ID,'_wpie_mp_access_token',true);
+            if (isset($_GET['wpie_payment_saved'])) { echo '<p class="wpie-notice">'.esc_html__('Configurações de recebimento salvas.','wp-ingresso-evento').'</p>'; }
+            echo '<h3>'.esc_html__('Recebimentos e sistemas de pagamento','wp-ingresso-evento').'</h3>';
+            echo '<p>'.esc_html__('Atualmente, o gateway integrado para repasse ao organizador é o Mercado Pago. A conta pode ser conectada por OAuth ou configurada com Access Token (credencial privada de API).','wp-ingresso-evento').'</p>';
+            echo '<form class="wpie-payment-settings" method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="wpie_save_payment_settings">';
+            wp_nonce_field('wpie_payment_settings_'.$user->ID,'wpie_payment_nonce');
+            echo '<p><label><strong>'.esc_html__('Onde usar esta configuração?','wp-ingresso-evento').'</strong><select name="payment_scope"><option value="all_events" '.selected($scope,'all_events',false).'>'.esc_html__('Usar em todos os meus eventos','wp-ingresso-evento').'</option><option value="per_event" '.selected($scope,'per_event',false).'>'.esc_html__('Configurar o recebimento separadamente em cada evento','wp-ingresso-evento').'</option></select></label></p>';
+            echo '<p><label><strong>'.esc_html__('Forma de autenticação Mercado Pago','wp-ingresso-evento').'</strong><select name="mp_auth_method"><option value="oauth" '.selected($auth_method,'oauth',false).'>OAuth — conectar minha conta</option><option value="api_key" '.selected($auth_method,'api_key',false).'>Access Token / chave privada de API</option></select></label></p>';
+            echo '<p><label>'.esc_html__('Access Token (opcional; deixe vazio para manter o atual)','wp-ingresso-evento').'<input type="password" name="mp_api_token" autocomplete="new-password" value="" placeholder="'.esc_attr($auth_method==='api_key'&&$connected?__('Credencial já cadastrada — não exibida','wp-ingresso-evento'):__('Cole o Access Token privado','wp-ingresso-evento')).'"></label></p>';
+            echo '<p><label>'.esc_html__('ID da conta recebedora (opcional)','wp-ingresso-evento').'<input type="text" name="mp_seller_id" value="'.esc_attr((string)get_user_meta($user->ID,'_wpie_mp_user_id',true)).'"></label></p>';
+            echo '<p><label><input type="checkbox" name="clear_mp_api_token" value="1"> '.esc_html__('Remover Access Token manual salvo','wp-ingresso-evento').'</label></p>';
+            echo '<button class="wpie-button" type="submit">'.esc_html__('Salvar configuração de recebimento','wp-ingresso-evento').'</button></form>';
             $connect=admin_url('admin-post.php?action=wpie_mp_connect');
-            echo '<h3>'.esc_html__('Recebimentos do organizador','wp-ingresso-evento').'</h3><p>'.(get_user_meta($user->ID,'_wpie_mp_access_token',true)?esc_html__('Mercado Pago conectado.','wp-ingresso-evento'):esc_html__('Conecte sua conta Mercado Pago para receber pelas vendas dos seus eventos.','wp-ingresso-evento')).'</p><a class="wpie-button" href="'.esc_url($connect).'">'.esc_html__('Conectar Mercado Pago','wp-ingresso-evento').'</a>';
+            echo '<p>'.($connected?esc_html__('Credencial Mercado Pago cadastrada.','wp-ingresso-evento'):esc_html__('Nenhuma credencial OAuth cadastrada.','wp-ingresso-evento')).'</p><a class="wpie-button" href="'.esc_url($connect).'">'.esc_html__('Conectar conta Mercado Pago via OAuth','wp-ingresso-evento').'</a>';
+            echo '<p class="description">'.esc_html__('A chave privada é armazenada criptografada no servidor. Nunca informe Public Key, senha da conta ou código OAuth temporário neste campo. O ID identifica a conta, mas não substitui a credencial de acesso.','wp-ingresso-evento').'</p>';
         } elseif($tab==='eventos') {
             $events=get_posts(['post_type'=>'wpie_event','post_status'=>['publish','pending','draft'],'author'=>$user->ID,'numberposts'=>-1]);
             echo '<h2>'.esc_html($tabs[$tab]).'</h2>';
             if (isset($_GET['wpie_discount_saved'])) { echo '<p class="wpie-notice">'.esc_html__('Código de desconto salvo.','wp-ingresso-evento').'</p>'; }
+            if (isset($_GET['wpie_payment_saved'])) { echo '<p class="wpie-notice">'.esc_html__('Configuração de pagamento do evento salva.','wp-ingresso-evento').'</p>'; }
+            $payment_scope=get_user_meta($user->ID,'_wpie_payment_scope',true)?:'all_events';
             foreach($events as $event) {
                 echo '<article class="wpie-organizer-event"><h3><a href="'.esc_url(get_permalink($event)).'">'.esc_html($event->post_title).'</a></h3><p>'.esc_html(get_post_status_object($event->post_status)->label).'</p>';
+                if ($payment_scope==='per_event') {
+                    $provider=get_post_meta($event->ID,'_wpie_payment_provider',true)?:'inherit';
+                    $event_token=get_post_meta($event->ID,'_wpie_mp_access_token',true);
+                    echo '<details class="wpie-event-payment"><summary>'.esc_html__('Configurar recebimento deste evento','wp-ingresso-evento').'</summary>';
+                    echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="wpie_save_event_payment"><input type="hidden" name="event_id" value="'.esc_attr($event->ID).'">';
+                    wp_nonce_field('wpie_event_payment_'.$event->ID,'wpie_event_payment_nonce');
+                    echo '<p><label>'.esc_html__('Sistema de pagamento','wp-ingresso-evento').'<select name="event_payment_provider"><option value="inherit" '.selected($provider,'inherit',false).'>'.esc_html__('Usar configuração geral da conta','wp-ingresso-evento').'</option><option value="mercadopago" '.selected($provider,'mercadopago',false).'>Mercado Pago</option></select></label></p>';
+                    echo '<p><label>'.esc_html__('Access Token privado específico deste evento (opcional)','wp-ingresso-evento').'<input type="password" name="event_mp_api_token" autocomplete="new-password" value="" placeholder="'.esc_attr($event_token?__('Credencial já cadastrada — não exibida','wp-ingresso-evento'):__('Cole o Access Token','wp-ingresso-evento')).'"></label></p>';
+                    echo '<p><label>'.esc_html__('ID da conta recebedora','wp-ingresso-evento').'<input type="text" name="event_mp_seller_id" value="'.esc_attr((string)get_post_meta($event->ID,'_wpie_mp_user_id',true)).'"></label></p>';
+                    echo '<p><label><input type="checkbox" name="clear_event_mp_api_token" value="1"> '.esc_html__('Remover Access Token específico','wp-ingresso-evento').'</label></p>';
+                    $oauth_url=wp_nonce_url(add_query_arg(['action'=>'wpie_mp_connect','event_id'=>$event->ID],admin_url('admin-post.php')),'wpie_event_mp_'.$event->ID);
+                    echo '<p><a class="wpie-button" href="'.esc_url($oauth_url).'">'.esc_html__('Conectar conta deste evento via OAuth','wp-ingresso-evento').'</a></p>';
+                    echo '<button class="wpie-button" type="submit">'.esc_html__('Salvar recebimento do evento','wp-ingresso-evento').'</button></form></details>';
+                }
                 $codes=get_post_meta($event->ID,self::DISCOUNT_META,true);
                 if (is_array($codes) && $codes) {
                     echo '<ul class="wpie-discount-list">';
