@@ -245,7 +245,8 @@ final class WPIE_Commerce {
             if ($checkout_provider === '') { $checkout_provider = 'mercadopago'; }
             $pix_profile = is_array($receiver_profiles) ? ($receiver_profiles['mercadopago'] ?? []) : [];
             echo '<fieldset class="wpie-payment-method"><legend>' . esc_html__('Forma de pagamento', 'wp-ingresso-evento') . '</legend>';
-            if ($checkout_provider === 'mercadopago') { echo '<label><input type="radio" name="payment_method" value="mercadopago" checked> ' . esc_html__('Pagamento online (Mercado Pago)', 'wp-ingresso-evento') . '</label>'; }
+            $provider_method_available = false;
+            if ($checkout_provider === 'mercadopago') { $provider_method_available = true; echo '<label><input type="radio" name="payment_method" value="mercadopago" checked> ' . esc_html__('Pagamento online (Mercado Pago)', 'wp-ingresso-evento') . '</label>'; }
             if ($checkout_provider === 'mercadopago' && !empty($pix_profile['pix_key']) && !empty($pix_profile['pix_name']) && !empty($pix_profile['pix_city'])) {
                 echo '<br><label><input type="radio" name="payment_method" value="pix_manual"> ' . esc_html__('PIX direto ao organizador (confirmação manual)', 'wp-ingresso-evento') . '</label><p class="description">' . esc_html__('O PIX direto não exige credenciais API, mas o pagamento será conferido manualmente pelo organizador. A taxa de serviço da plataforma não é retida automaticamente neste método e deverá ser acertada separadamente.', 'wp-ingresso-evento') . '</p>';
             }
@@ -254,6 +255,7 @@ final class WPIE_Commerce {
                 !empty($itp_profiles['itp_cpf_cnpj']) && !empty($itp_profiles['itp_pix_key']) && !empty($itp_profiles['itp_name']) &&
                 !empty($itp_profiles['itp_account_type']) && !empty($itp_profiles['itp_ispb']) && !empty($itp_profiles['itp_issuer']) && !empty($itp_profiles['itp_account_number']);
             if ($itp_ready && $checkout_provider === 'celcoin_itp') {
+                $provider_method_available = true;
                 echo '<br><label><input type="radio" name="payment_method" value="celcoin_itp" checked> ' . esc_html__('Open Finance — Pix via Celcoin', 'wp-ingresso-evento') . '</label>';
                 echo '<p class="description">' . esc_html__('Você será redirecionado ao aplicativo/site do seu banco para autorizar. O pedido só será confirmado após a Celcoin informar liquidação (ACSC).', 'wp-ingresso-evento') . '</p>';
                 echo '<p class="description">' . esc_html__('A API ITP liquida para um único recebedor. A taxa da plataforma está incluída no valor, mas não é descontada automaticamente neste fluxo; ela fica registrada como valor a receber da plataforma.', 'wp-ingresso-evento') . '</p>';
@@ -265,19 +267,23 @@ final class WPIE_Commerce {
             $picpay_profile = is_array($receiver_profiles) ? ($receiver_profiles['picpay'] ?? []) : [];
             $picpay_flags = is_array($gateway_admin) ? ($gateway_admin['picpay'] ?? []) : [];
             if ($checkout_provider === 'picpay' && !empty($picpay_flags['enabled']) && !empty($picpay_flags['commercial_approved']) && !empty($picpay_flags['technical_approved']) && !empty($picpay_profile['picpay_client_id']) && !empty($picpay_profile['picpay_client_secret']) && !empty($picpay_profile['picpay_seller_token'])) {
+                $provider_method_available = true;
                 echo '<br><label><input type="radio" name="payment_method" value="picpay" checked> ' . esc_html__('PicPay — carteira digital', 'wp-ingresso-evento') . '</label>';
                 if (!$itp_ready) { echo '<p><label>' . esc_html__('CPF do comprador (obrigatório para PicPay)', 'wp-ingresso-evento') . '<input type="text" name="buyer_cpf" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9.\\-]{11,14}"></label></p>'; }
             }
             $infinite_profile = is_array($receiver_profiles) ? ($receiver_profiles['infinitepay'] ?? []) : [];
             $infinite_flags = is_array($gateway_admin) ? ($gateway_admin['infinitepay'] ?? []) : [];
             if ($checkout_provider === 'infinitepay' && !empty($infinite_flags['enabled']) && !empty($infinite_flags['commercial_approved']) && !empty($infinite_flags['technical_approved']) && (!empty($infinite_profile['infinitepay_handle']) || !empty($infinite_profile['infinitepay_api_key']))) {
+                $provider_method_available = true;
                 echo '<br><label><input type="radio" name="payment_method" value="infinitepay" checked> ' . esc_html__('InfinitePay — Pix ou cartão', 'wp-ingresso-evento') . '</label>';
             }
             $stone_profile = is_array($receiver_profiles) ? ($receiver_profiles['stone'] ?? []) : [];
             $stone_flags = is_array($gateway_admin) ? ($gateway_admin['stone'] ?? []) : [];
             if ($checkout_provider === 'stone' && !empty($stone_flags['enabled']) && !empty($stone_flags['commercial_approved']) && !empty($stone_flags['technical_approved']) && !empty($stone_profile['stone_secret_key'])) {
+                $provider_method_available = true;
                 echo '<br><label><input type="radio" name="payment_method" value="stone" checked> ' . esc_html__('Stone — Pix', 'wp-ingresso-evento') . '</label>';
             }
+            if (!$provider_method_available && $checkout_provider !== 'celcoin_itp') { echo '<p class="description">' . esc_html__('A conta recebedora selecionada ainda não tem credenciais válidas ou adaptador de checkout disponível. Configure Recebimentos ou escolha outro provedor para este evento.', 'wp-ingresso-evento') . '</p>'; }
             echo '</fieldset>';
             echo '<div class="wpie-purchase-total"><strong>' . esc_html__('Total estimado antes do desconto (com taxa de serviço):','wp-ingresso-evento') . '</strong> <output class="wpie-cart-total">R$ 0,00</output></div>';
             echo '<button type="submit" class="wpie-buy-submit">' . esc_html__('Continuar para pagamento','wp-ingresso-evento') . '</button></form>';
