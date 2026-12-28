@@ -83,7 +83,7 @@ final class WPIE_Gateway_Admin {
             echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][enabled]" value="1" ' . checked(!empty($p['enabled']), true, false) . ' ' . disabled(!$adapter, true, false) . '> Habilitar este gateway para novas vendas</label></p>';
             $ready = $adapter && !empty($p['enabled']) && !empty($p['commercial_approved']) && !empty($p['technical_approved']) && !empty($p['client_id']) && !empty($p['client_secret']);
             echo '<p><strong>' . ($adapter ? esc_html__('Adaptador de checkout presente no código', 'wp-ingresso-evento') : esc_html__('Adaptador de checkout ainda não implementado', 'wp-ingresso-evento')) . '</strong> — ';
-            echo ($ready ? '<span style="color:green">Configuração comercial/técnica cadastrada; falta homologar o fluxo real.</span>' : '<span style="color:#996800">Não habilitado para vendas até cumprir os requisitos.</span>') . '</p>';
+            echo ($ready ? '<span style="color:green">Gateway habilitado no painel. Execute a homologação ponta a ponta antes de operar em produção.</span>' : '<span style="color:#996800">Não habilitado para vendas até cumprir os requisitos.</span>') . '</p>';
             echo '<p><label><input type="checkbox" disabled ' . checked($ready && $adapter, true, false) . '> Disponível no checkout (controle automático; não pode ser forçado manualmente)</label></p>';
         }
         echo '<p class="description">' . esc_html__('A aprovação comercial não substitui a homologação técnica. Asaas, PagBank e Pagar.me ficam registrados, mas não aparecem no checkout enquanto seus adaptadores de cobrança, split, webhook, estorno e conciliação não estiverem implementados e testados.', 'wp-ingresso-evento') . '</p>';
@@ -236,11 +236,22 @@ final class WPIE_Gateway_Admin {
         if (is_wp_error($response) || wp_remote_retrieve_response_code($response) < 200 || wp_remote_retrieve_response_code($response) >= 300) { wp_die(esc_html__('O Mercado Pago não concluiu a autorização OAuth.', 'wp-ingresso-evento'), 502); }
         $token = json_decode(wp_remote_retrieve_body($response), true);
         if (!is_array($token) || empty($token['access_token']) || empty($token['user_id'])) { wp_die(esc_html__('Resposta OAuth inválida do Mercado Pago.', 'wp-ingresso-evento'), 502); }
-        update_user_meta((int)$data['user_id'], '_wpie_mp_access_token', $this->encrypt((string)$token['access_token']));
-        if (!empty($token['refresh_token'])) { update_user_meta((int)$data['user_id'], '_wpie_mp_refresh_token', $this->encrypt((string)$token['refresh_token'])); }
-        update_user_meta((int)$data['user_id'], '_wpie_mp_token_expires', time() + absint($token['expires_in'] ?? 0));
-        update_user_meta((int)$data['user_id'], '_wpie_mp_user_id', sanitize_text_field((string)$token['user_id']));
-        update_user_meta((int)$data['user_id'], '_wpie_mp_auth_method', 'oauth');
-        wp_safe_redirect(add_query_arg(['wpie_tab'=>'recebimentos','wpie_oauth_connected'=>'1'], wp_get_referer() ?: home_url('/'))); exit;
+        $event_id = absint($data['event_id'] ?? 0);
+        if ($event_id) {
+            $event = get_post($event_id);
+            if (!$event || $event->post_type !== 'wpie_event' || (int)$event->post_author !== (int)$data['user_id']) { wp_die(esc_html__('Evento inválido para concluir a autorização.', 'wp-ingresso-evento'), 403); }
+            update_post_meta($event_id, '_wpie_mp_access_token', $this->encrypt((string)$token['access_token']));
+            if (!empty($token['refresh_token'])) { update_post_meta($event_id, '_wpie_mp_refresh_token', $this->encrypt((string)$token['refresh_token'])); }
+            update_post_meta($event_id, '_wpie_mp_token_expires', time() + absint($token['expires_in'] ?? 0));
+            update_post_meta($event_id, '_wpie_mp_user_id', sanitize_text_field((string)$token['user_id']));
+            update_post_meta($event_id, '_wpie_payment_provider', 'mercadopago');
+        } else {
+            update_user_meta((int)$data['user_id'], '_wpie_mp_access_token', $this->encrypt((string)$token['access_token']));
+            if (!empty($token['refresh_token'])) { update_user_meta((int)$data['user_id'], '_wpie_mp_refresh_token', $this->encrypt((string)$token['refresh_token'])); }
+            update_user_meta((int)$data['user_id'], '_wpie_mp_token_expires', time() + absint($token['expires_in'] ?? 0));
+            update_user_meta((int)$data['user_id'], '_wpie_mp_user_id', sanitize_text_field((string)$token['user_id']));
+            update_user_meta((int)$data['user_id'], '_wpie_mp_auth_method', 'oauth');
+        }
+        wp_safe_redirect(add_query_arg(['wpie_tab'=>'recebimentos','wpie_oauth_connected'=>'1'], home_url('/'))); exit;
     }
 }
