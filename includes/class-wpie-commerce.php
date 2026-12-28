@@ -27,6 +27,7 @@ final class WPIE_Commerce {
         add_action('admin_post_nopriv_wpie_mp_oauth_callback', [$this, 'oauth_callback']);
         add_action('admin_post_wpie_mp_oauth_callback', [$this, 'oauth_callback']);
         add_action('rest_api_init', [$this, 'register_routes']);
+        add_action('wpie_celcoin_poll_order', [$this, 'poll_celcoin_order']);
         add_shortcode('wpie_area_usuario', [$this, 'render_account_area']);
         add_shortcode('wpie_checkin', [$this, 'render_scanner']);
         add_action('wp_enqueue_scripts', [$this, 'register_assets']);
@@ -268,11 +269,12 @@ final class WPIE_Commerce {
         $event = get_post($event_id);
         if (!$event || $event->post_type !== 'wpie_event' || $event->post_status !== 'publish') { wp_die(esc_html__('Evento indisponível.', 'wp-ingresso-evento'), 404); }
         $payment_method = sanitize_key(wp_unslash($_POST['payment_method'] ?? 'mercadopago'));
-        if (!in_array($payment_method, ['mercadopago','pix_manual'], true)) { $payment_method = 'mercadopago'; }
+        if (!in_array($payment_method, ['mercadopago','pix_manual','celcoin_itp'], true)) { $payment_method = 'mercadopago'; }
         $receiver_provider = (string)get_post_meta($event_id, '_wpie_receiver_provider', true);
         if ($receiver_provider === '' || $receiver_provider === 'inherit') { $receiver_provider = (string)get_user_meta((int)$event->post_author, '_wpie_receiver_provider', true); }
         if ($receiver_provider === '') { $receiver_provider = 'mercadopago'; }
         if ($payment_method === 'mercadopago' && $receiver_provider !== 'mercadopago') { wp_die(esc_html__('O provedor escolhido ainda não possui adaptador de checkout homologado neste plugin. Selecione Mercado Pago ou aguarde a conclusão da integração.', 'wp-ingresso-evento'), 409); }
+        if ($payment_method === 'celcoin_itp' && (!class_exists('WPIE_Celcoin_ITP') || !WPIE_Celcoin_ITP::configured())) { wp_die(esc_html__('Open Finance via Celcoin ainda não está credenciado e habilitado pelo administrador.', 'wp-ingresso-evento'), 409); }
         $gateway_admin = get_option('wpie_gateway_admin', []);
         if ($payment_method === 'mercadopago' && is_array($gateway_admin) && !empty($gateway_admin['mercadopago']) &&
             (empty($gateway_admin['mercadopago']['enabled']) || empty($gateway_admin['mercadopago']['commercial_approved']) || empty($gateway_admin['mercadopago']['technical_approved']))) {
@@ -359,6 +361,8 @@ final class WPIE_Commerce {
         update_post_meta($order_id,'_wpie_face_total_cents',$face_total);
         update_post_meta($order_id,'_wpie_fee_total_cents',$fee_total);
         update_post_meta($order_id,'_wpie_total_cents',$face_total+$fee_total);
+        update_post_meta($order_id,'_wpie_platform_fee_due_cents',$fee_total);
+        update_post_meta($order_id,'_wpie_organizer_face_value_cents',$face_total);
         update_post_meta($order_id,'_wpie_order_status','pending');
         update_post_meta($order_id,'_wpie_expires_at',time()+30*MINUTE_IN_SECONDS);
         if (!$this->reserve_inventory($event_id,$items)) {
@@ -383,6 +387,20 @@ final class WPIE_Commerce {
             wp_safe_redirect(add_query_arg('wpie_manual_order',$order_id,get_permalink($event_id))); exit;
         }
 
+        if ($payment_method === 'celcoin_itp') {
+            $profiles = get_user_meta((int)$event->post_author, '_wpie_receiver_profiles', true);
+            $receiver = is_array($profiles) ? ($profiles['celcoin_itp'] ?? []) : [];
+            $buyer_cpf = sanitize_text_field(wp_unslash($_POST['buyer_cpf'] ?? ''));
+            $itp_url = WPIE_Celcoin_ITP::create_payment($order_id, $buyer_cpf, $receiver, $face_total + $fee_total);
+            if (is_wp_error($itp_url)) {
+                $this->release_inventory($event_id, $items);
+                if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); }
+                update_post_meta($order_id, '_wpie_order_status', 'failed');
+                wp_die(esc_html($itp_url->get_error_message()), 502);
+            }
+            update_post_meta($order_id, '_wpie_celcoin_distribution_status', $fee_total > 0 ? 'platform_fee_receivable_not_split' : 'no_platform_fee');
+            wp_redirect($itp_url); exit;
+        }
         $organizer_token = $this->get_organizer_token((int)$event->post_author, $event_id);
         if (!$organizer_token) {
             $this->release_inventory($event_id,$items);
