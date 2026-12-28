@@ -273,7 +273,7 @@ final class WPIE_Commerce {
             }
             $infinite_profile = is_array($receiver_profiles) ? ($receiver_profiles['infinitepay'] ?? []) : [];
             $infinite_flags = is_array($gateway_admin) ? ($gateway_admin['infinitepay'] ?? []) : [];
-            if ($checkout_provider === 'infinitepay' && !empty($infinite_flags['enabled']) && !empty($infinite_flags['commercial_approved']) && !empty($infinite_flags['technical_approved']) && (!empty($infinite_profile['infinitepay_handle']) || !empty($infinite_profile['infinitepay_api_key']))) {
+            if ($checkout_provider === 'infinitepay' && !empty($infinite_flags['enabled']) && !empty($infinite_flags['commercial_approved']) && !empty($infinite_flags['technical_approved']) && !empty($infinite_profile['infinitepay_api_key'])) {
                 $provider_method_available = true;
                 echo '<br><label><input type="radio" name="payment_method" value="infinitepay" checked> ' . esc_html__('InfinitePay — Pix ou cartão', 'wp-ingresso-evento') . '</label>';
             }
