@@ -206,7 +206,7 @@ final class WPIE_Gateway_Admin {
             if ($key === 'celcoin_itp') { $fields = ['itp_cpf_cnpj'=>'CPF/CNPJ do recebedor', 'itp_name'=>'Nome do titular da conta', 'itp_pix_key'=>'Chave Pix do recebedor', 'itp_account_type'=>'Tipo de conta (CACC/SVGS/TRAN)', 'itp_ispb'=>'ISPB (8 dígitos)', 'itp_issuer'=>'Agência', 'itp_account_number'=>'Número da conta com dígito']; }
             foreach ($fields as $field => $label) {
                 $field_value = (string)($profile[$field] ?? '');
-                $is_secret = in_array($field, ['picpay_client_secret','picpay_seller_token','infinitepay_api_key','stone_secret_key'], true);
+                $is_secret = in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key'], true);
                 if (($key === 'celcoin_itp' && strpos($field, 'itp_') === 0) || $is_secret || in_array($field, ['picpay_client_id','infinitepay_handle'], true)) {
                     if ($field_value !== '') { $field_value = WPIE_Celcoin_ITP::decrypt($field_value); }
                 }
