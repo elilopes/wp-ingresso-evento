@@ -20,7 +20,9 @@ define('WPIE_MP_CLIENT_SECRET', 'SEU_CLIENT_SECRET');
 
 O plugin usa o access token OAuth individual do organizador no backend, renova-o usando refresh token e envia a comissão da plataforma no checkout. Não coloque credenciais no JavaScript, páginas públicas ou repositório.
 
-## Pedidos, estoque e ingressos
+## Códigos de desconto
+Na aba **Meus eventos**, o organizador pode cadastrar códigos exclusivos por evento, escolhendo desconto percentual ou valor fixo por unidade, quantidade máxima de ingressos/mesas contemplados e se o código vale para ingressos, mesas ou ambos. A quantidade promocional é controlada no banco com reserva atômica: unidades ficam reservadas durante o checkout, são contabilizadas após a confirmação do pagamento e retornam à disponibilidade quando o pedido expira ou falha. Se o limite do código for menor que a quantidade comprada, somente as unidades promocionais recebem desconto; as demais são cobradas pelo preço normal. O comprador informa o código no formulário de compra. O servidor valida o código e recalcula os valores antes de criar o checkout; não confie em valores enviados pelo navegador.
+
 - Pedidos pendentes reservam estoque de forma atômica no banco de dados.
 - Reservas expiram após 30 minutos e são liberadas por tarefa agendada.
 - Webhook consulta o pagamento diretamente na API Mercado Pago e valida status aprovado, pedido, valor, moeda e conta recebedora.
