@@ -1,0 +1,219 @@
+<?php
+if (!defined('ABSPATH')) { exit; }
+
+/**
+ * Administrative gateway credentials and organizer receiver profiles.
+ * Only providers with a completed checkout adapter can be enabled for sales.
+ */
+final class WPIE_Gateway_Admin {
+    private const PROVIDERS = [
+        'mercadopago' => 'Mercado Pago',
+        'asaas' => 'Asaas',
+        'pagbank' => 'PagBank',
+        'pagarme' => 'Pagar.me',
+    ];
+    private const LIVE_ADAPTERS = ['mercadopago'];
+
+    public function __construct() {
+        add_action('admin_menu', [$this, 'admin_menu'], 30);
+        add_action('admin_post_wpie_save_gateway_admin', [$this, 'save_admin']);
+        add_action('admin_post_wpie_save_receivers', [$this, 'save_receivers']);
+        add_action('admin_post_wpie_admin_mp_connect', [$this, 'start_mp_oauth']);
+        add_action('admin_post_wpie_admin_mp_callback', [$this, 'finish_mp_oauth']);
+        add_filter('do_shortcode_tag', [$this, 'filter_account_shortcode'], 20, 4);
+    }
+
+    private function encrypt(string $value): string {
+        if ($value === '' || !function_exists('openssl_encrypt')) { return ''; }
+        $key = hash('sha256', wp_salt('auth'), true);
+        $iv = random_bytes(12); $tag = '';
+        $cipher = openssl_encrypt($value, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+        return $cipher === false ? '' : base64_encode($iv . $tag . $cipher);
+    }
+
+    private function decrypt(string $value): string {
+        if ($value === '' || !function_exists('openssl_decrypt')) { return ''; }
+        $raw = base64_decode($value, true);
+        if ($raw === false || strlen($raw) < 29) { return ''; }
+        $plain = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', hash('sha256', wp_salt('auth'), true), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+        return is_string($plain) ? $plain : '';
+    }
+
+    private function settings(): array {
+        $settings = get_option('wpie_gateway_admin', []);
+        return is_array($settings) ? $settings : [];
+    }
+
+    public function admin_menu(): void {
+        add_submenu_page('edit.php?post_type=wpie_event', __('Gateways e recebimentos', 'wp-ingresso-evento'), __('Gateways e recebimentos', 'wp-ingresso-evento'), 'manage_options', 'wpie-gateways', [$this, 'render_admin']);
+    }
+
+    public function render_admin(): void {
+        if (!current_user_can('manage_options')) { return; }
+        $s = $this->settings();
+        $fee = get_option('wpie_settings', []);
+        echo '<div class="wrap"><h1>' . esc_html__('Gateways, credenciamento e taxa de serviço', 'wp-ingresso-evento') . '</h1>';
+        echo '<p>' . esc_html__('Cadastre as credenciais comerciais e técnicas da plataforma. Segredos são armazenados criptografados no servidor e nunca são exibidos novamente.', 'wp-ingresso-evento') . '</p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_gateway_admin">';
+        wp_nonce_field('wpie_save_gateway_admin');
+        echo '<h2>' . esc_html__('Taxa da plataforma', 'wp-ingresso-evento') . '</h2><p><input type="number" min="0" max="100" step="0.01" name="service_fee_value" value="' . esc_attr($fee['service_fee_value'] ?? 0) . '"> ';
+        echo '<select name="service_fee_type"><option value="percent" ' . selected($fee['service_fee_type'] ?? 'percent', 'percent', false) . '>% sobre o valor do ingresso/mesa</option><option value="fixed" ' . selected($fee['service_fee_type'] ?? 'percent', 'fixed', false) . '>Valor fixo em reais por unidade</option></select></p>';
+        foreach (self::PROVIDERS as $key => $name) {
+            $p = $s[$key] ?? [];
+            echo '<hr><h2>' . esc_html($name) . '</h2>';
+            echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][commercial_approved]" value="1" ' . checked(!empty($p['commercial_approved']), true, false) . '> Credenciamento comercial aprovado pelo provedor</label></p>';
+            echo '<p><label>Ambiente <select name="providers[' . esc_attr($key) . '][environment]"><option value="sandbox" ' . selected($p['environment'] ?? 'sandbox', 'sandbox', false) . '>Sandbox / testes</option><option value="production" ' . selected($p['environment'] ?? 'sandbox', 'production', false) . '>Produção</option></select></label></p>';
+            foreach (['client_id' => 'Client ID / OAuth Client ID', 'client_secret' => 'Client Secret / OAuth Secret', 'api_key' => 'Chave API privada / Access Token', 'webhook_secret' => 'Segredo de assinatura do webhook', 'platform_account_id' => 'ID da conta principal / marketplace'] as $field => $label) {
+                $exists = !empty($p[$field]);
+                echo '<p><label>' . esc_html($label) . '<br><input type="password" autocomplete="new-password" name="providers[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="" class="regular-text" placeholder="' . esc_attr($exists ? 'Credencial salva — deixe vazio para manter' : 'Informe somente se já foi emitida pelo provedor') . '"></label></p>';
+            }
+            $adapter = in_array($key, self::LIVE_ADAPTERS, true);
+            $ready = $adapter && !empty($p['commercial_approved']) && !empty($p['client_id']) && !empty($p['client_secret']);
+            echo '<p><strong>' . ($adapter ? esc_html__('Adaptador de checkout presente no código', 'wp-ingresso-evento') : esc_html__('Adaptador de checkout ainda não implementado', 'wp-ingresso-evento')) . '</strong> — ';
+            echo ($ready ? '<span style="color:green">Configuração comercial/técnica cadastrada; falta homologar o fluxo real.</span>' : '<span style="color:#996800">Não habilitado para vendas até cumprir os requisitos.</span>') . '</p>';
+            echo '<p><label><input type="checkbox" disabled ' . checked($ready && $adapter, true, false) . '> Disponível no checkout (controle automático; não pode ser forçado manualmente)</label></p>';
+        }
+        echo '<p class="description">' . esc_html__('A aprovação comercial não substitui a homologação técnica. Asaas, PagBank e Pagar.me ficam registrados, mas não aparecem no checkout enquanto seus adaptadores de cobrança, split, webhook, estorno e conciliação não estiverem implementados e testados.', 'wp-ingresso-evento') . '</p>';
+        submit_button(__('Salvar configurações de gateways', 'wp-ingresso-evento'));
+        echo '</form></div>';
+    }
+
+    public function save_admin(): void {
+        if (!current_user_can('manage_options') || !check_admin_referer('wpie_save_gateway_admin')) { wp_die(esc_html__('Acesso não autorizado.', 'wp-ingresso-evento'), 403); }
+        $old = $this->settings(); $incoming = is_array($_POST['providers'] ?? null) ? wp_unslash($_POST['providers']) : [];
+        $saved = [];
+        foreach (self::PROVIDERS as $key => $label) {
+            $prior = is_array($old[$key] ?? null) ? $old[$key] : [];
+            $raw = is_array($incoming[$key] ?? null) ? $incoming[$key] : [];
+            $saved[$key] = [
+                'commercial_approved' => !empty($raw['commercial_approved']) ? 1 : 0,
+                'environment' => (($raw['environment'] ?? '') === 'production') ? 'production' : 'sandbox',
+            ];
+            foreach (['client_id','client_secret','api_key','webhook_secret','platform_account_id'] as $field) {
+                $value = trim(sanitize_text_field((string)($raw[$field] ?? '')));
+                $saved[$key][$field] = $value !== '' ? $this->encrypt($value) : (string)($prior[$field] ?? '');
+            }
+        }
+        update_option('wpie_gateway_admin', $saved, false);
+        $fee_type = (($_POST['service_fee_type'] ?? '') === 'fixed') ? 'fixed' : 'percent';
+        $fee_value = max(0, min(100, (float)($_POST['service_fee_value'] ?? 0)));
+        $general = get_option('wpie_settings', []);
+        $general['service_fee_type'] = $fee_type; $general['service_fee_value'] = $fee_value;
+        update_option('wpie_settings', $general, false);
+        wp_safe_redirect(add_query_arg('wpie_gateway_saved', '1', admin_url('edit.php?post_type=wpie_event&page=wpie-gateways'))); exit;
+    }
+
+    public function filter_account_shortcode(string $output, string $tag, array $attr, array $m): string {
+        if ($tag !== 'wpie_area_usuario' || !is_user_logged_in()) { return $output; }
+        $url = remove_query_arg('wpie_tab');
+        $nav = '<a ' . (($_GET['wpie_tab'] ?? '') === 'recebimentos' ? 'aria-current="page" ' : '') . 'href="' . esc_url(add_query_arg('wpie_tab', 'recebimentos', $url)) . '">' . esc_html__('Recebimentos', 'wp-ingresso-evento') . '</a>';
+        $output = preg_replace('/(<nav class="wpie-account-nav"[^>]*>)/', '$1' . $nav, $output, 1) ?? $output;
+        if (sanitize_key($_GET['wpie_tab'] ?? '') !== 'recebimentos') { return $output; }
+        $user_id = get_current_user_id(); $scope = get_user_meta($user_id, '_wpie_payment_scope', true) ?: 'all_events';
+        $provider = get_user_meta($user_id, '_wpie_receiver_provider', true) ?: 'mercadopago';
+        $profiles = get_user_meta($user_id, '_wpie_receiver_profiles', true); if (!is_array($profiles)) { $profiles = []; }
+        $html = '<section class="wpie-account-content"><h2>' . esc_html__('Contas recebedoras', 'wp-ingresso-evento') . '</h2>';
+        if (isset($_GET['wpie_receivers_saved'])) { $html .= '<p class="wpie-notice">' . esc_html__('Dados de recebimento salvos.', 'wp-ingresso-evento') . '</p>'; }
+        $html .= '<p>' . esc_html__('Conecte ou cadastre sua conta recebedora. Os dados de acesso da plataforma nunca são solicitados aqui. A conexão OAuth do Mercado Pago é feita no ambiente do provedor.', 'wp-ingresso-evento') . '</p>';
+        $html .= '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_receivers">';
+        ob_start(); wp_nonce_field('wpie_save_receivers_' . $user_id); $html .= ob_get_clean();
+        $html .= '<p><label>' . esc_html__('Onde usar a conta?', 'wp-ingresso-evento') . ' <select name="scope"><option value="all_events" ' . selected($scope, 'all_events', false) . '>Usar uma conta para todos os meus eventos</option><option value="per_event" ' . selected($scope, 'per_event', false) . '>Escolher a conta em cada evento</option></select></label></p>';
+        $html .= '<p><label>' . esc_html__('Provedor padrão', 'wp-ingresso-evento') . ' <select name="default_provider">';
+        foreach (self::PROVIDERS as $key => $name) { $html .= '<option value="' . esc_attr($key) . '" ' . selected($provider, $key, false) . '>' . esc_html($name) . '</option>'; }
+        $html .= '</select></label></p>';
+        foreach (self::PROVIDERS as $key => $name) {
+            $profile = is_array($profiles[$key] ?? null) ? $profiles[$key] : [];
+            $html .= '<fieldset><legend>' . esc_html($name) . '</legend>';
+            foreach (['account_id' => 'ID da conta recebedora', 'recipient_id' => 'ID do recebedor / wallet ID / recipient ID', 'account_email' => 'E-mail da conta (identificação)'] as $field => $label) {
+                $html .= '<p><label>' . esc_html($label) . '<br><input class="regular-text" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="' . esc_attr((string)($profile[$field] ?? '')) . '"></label></p>';
+            }
+            $html .= '</fieldset>';
+        }
+        $html .= '<p class="description">' . esc_html__('IDs e e-mail identificam o recebedor, mas não autorizam acesso nem comprovam aprovação/KYC. Não informe senhas, tokens privados do organizador ou códigos temporários neste formulário. Para Mercado Pago, use o botão OAuth abaixo. Outros provedores exigirão fluxo de onboarding e validação próprios quando seus adaptadores forem concluídos.', 'wp-ingresso-evento') . '</p>';
+        $html .= '<button class="wpie-button" type="submit">' . esc_html__('Salvar contas recebedoras', 'wp-ingresso-evento') . '</button></form>';
+        $connect = wp_nonce_url(admin_url('admin-post.php?action=wpie_admin_mp_connect'), 'wpie_organizer_mp_connect_' . $user_id);
+        $html .= '<p><a class="wpie-button" href="' . esc_url($connect) . '">' . esc_html__('Conectar Mercado Pago com autorização OAuth', 'wp-ingresso-evento') . '</a></p>';
+        $html .= '<h3>' . esc_html__('Conta por evento', 'wp-ingresso-evento') . '</h3>';
+        $events = get_posts(['post_type'=>'wpie_event','post_status'=>['publish','pending','draft'],'author'=>$user_id,'numberposts'=>-1]);
+        foreach ($events as $event) {
+            $selected_provider = get_post_meta($event->ID, '_wpie_receiver_provider', true) ?: 'inherit';
+            $html .= '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_receivers"><input type="hidden" name="event_id" value="' . esc_attr($event->ID) . '">';
+            ob_start(); wp_nonce_field('wpie_save_receivers_' . $user_id); $html .= ob_get_clean();
+            $html .= '<p><strong>' . esc_html($event->post_title) . '</strong> <select name="event_provider"><option value="inherit" ' . selected($selected_provider, 'inherit', false) . '>Herdar conta padrão</option>';
+            foreach (self::PROVIDERS as $key => $name) { $html .= '<option value="' . esc_attr($key) . '" ' . selected($selected_provider, $key, false) . '>' . esc_html($name) . '</option>'; }
+            $html .= '</select> <button type="submit">' . esc_html__('Salvar conta do evento', 'wp-ingresso-evento') . '</button></p></form>';
+        }
+        return preg_replace('/<section class="wpie-account-content">.*?<\/section>/s', $html . '</section>', $output, 1) ?? $output;
+    }
+
+    public function save_receivers(): void {
+        if (!is_user_logged_in()) { auth_redirect(); exit; }
+        $user_id = get_current_user_id();
+        if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['_wpnonce'] ?? '')), 'wpie_save_receivers_' . $user_id)) { wp_die(esc_html__('Sessão expirada.', 'wp-ingresso-evento'), 403); }
+        $event_id = absint($_POST['event_id'] ?? 0);
+        if ($event_id) {
+            $event = get_post($event_id);
+            if (!$event || $event->post_type !== 'wpie_event' || (int)$event->post_author !== $user_id || !current_user_can('edit_post', $event_id)) { wp_die(esc_html__('Evento inválido.', 'wp-ingresso-evento'), 403); }
+            $provider = sanitize_key(wp_unslash($_POST['event_provider'] ?? 'inherit'));
+            if ($provider !== 'inherit' && !isset(self::PROVIDERS[$provider])) { $provider = 'inherit'; }
+            update_post_meta($event_id, '_wpie_receiver_provider', $provider);
+            if ($provider === 'mercadopago') { update_post_meta($event_id, '_wpie_payment_provider', 'mercadopago'); }
+        } else {
+            $scope = sanitize_key(wp_unslash($_POST['scope'] ?? 'all_events'));
+            update_user_meta($user_id, '_wpie_payment_scope', in_array($scope, ['all_events','per_event'], true) ? $scope : 'all_events');
+            $provider = sanitize_key(wp_unslash($_POST['default_provider'] ?? 'mercadopago'));
+            if (!isset(self::PROVIDERS[$provider])) { $provider = 'mercadopago'; }
+            update_user_meta($user_id, '_wpie_receiver_provider', $provider);
+            $profiles = is_array($_POST['profiles'] ?? null) ? wp_unslash($_POST['profiles']) : [];
+            $clean = [];
+            foreach (self::PROVIDERS as $key => $name) {
+                $row = is_array($profiles[$key] ?? null) ? $profiles[$key] : [];
+                $clean[$key] = [
+                    'account_id' => sanitize_text_field($row['account_id'] ?? ''),
+                    'recipient_id' => sanitize_text_field($row['recipient_id'] ?? ''),
+                    'account_email' => sanitize_email($row['account_email'] ?? ''),
+                ];
+            }
+            update_user_meta($user_id, '_wpie_receiver_profiles', $clean);
+            // Keep the legacy Mercado Pago seller identifier in sync with its receiver profile.
+            if (!empty($clean['mercadopago']['account_id'])) { update_user_meta($user_id, '_wpie_mp_user_id', $clean['mercadopago']['account_id']); }
+        }
+        wp_safe_redirect(add_query_arg(['wpie_tab'=>'recebimentos','wpie_receivers_saved'=>'1'], wp_get_referer() ?: home_url('/'))); exit;
+    }
+
+    public function start_mp_oauth(): void {
+        if (!is_user_logged_in() || !current_user_can('edit_posts')) { wp_die(esc_html__('Acesso não autorizado.', 'wp-ingresso-evento'), 403); }
+        $user_id = get_current_user_id();
+        if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['_wpnonce'] ?? '')), 'wpie_organizer_mp_connect_' . $user_id)) { wp_die(esc_html__('Solicitação inválida.', 'wp-ingresso-evento'), 403); }
+        $s = $this->settings()['mercadopago'] ?? [];
+        $client_id = $this->decrypt((string)($s['client_id'] ?? ''));
+        if (!$client_id) { wp_die(esc_html__('O administrador ainda não cadastrou o Client ID do Mercado Pago.', 'wp-ingresso-evento'), 409); }
+        $state = wp_generate_password(40, false, false);
+        set_transient('wpie_admin_mp_oauth_' . hash('sha256', $state), ['user_id'=>$user_id], 10 * MINUTE_IN_SECONDS);
+        $redirect = admin_url('admin-post.php?action=wpie_admin_mp_callback');
+        $url = add_query_arg(['client_id'=>$client_id,'response_type'=>'code','platform_id'=>'mp','state'=>$state,'redirect_uri'=>$redirect], 'https://auth.mercadopago.com/authorization');
+        wp_redirect(esc_url_raw($url)); exit;
+    }
+
+    public function finish_mp_oauth(): void {
+        $state = sanitize_text_field(wp_unslash($_GET['state'] ?? ''));
+        $code = sanitize_text_field(wp_unslash($_GET['code'] ?? ''));
+        $data = get_transient('wpie_admin_mp_oauth_' . hash('sha256', $state));
+        delete_transient('wpie_admin_mp_oauth_' . hash('sha256', $state));
+        if (!$state || !$code || !is_array($data) || empty($data['user_id']) || (int)$data['user_id'] !== get_current_user_id()) { wp_die(esc_html__('Autorização OAuth inválida ou expirada.', 'wp-ingresso-evento'), 403); }
+        $s = $this->settings()['mercadopago'] ?? [];
+        $client_id = $this->decrypt((string)($s['client_id'] ?? ''));
+        $secret = $this->decrypt((string)($s['client_secret'] ?? ''));
+        if (!$client_id || !$secret) { wp_die(esc_html__('Credenciais OAuth do Mercado Pago não configuradas.', 'wp-ingresso-evento'), 409); }
+        $response = wp_remote_post('https://api.mercadopago.com/oauth/token', ['timeout'=>25,'headers'=>['Content-Type'=>'application/json'],'body'=>wp_json_encode(['client_id'=>$client_id,'client_secret'=>$secret,'grant_type'=>'authorization_code','code'=>$code,'redirect_uri'=>admin_url('admin-post.php?action=wpie_admin_mp_callback')])]);
+        if (is_wp_error($response) || wp_remote_retrieve_response_code($response) < 200 || wp_remote_retrieve_response_code($response) >= 300) { wp_die(esc_html__('O Mercado Pago não concluiu a autorização OAuth.', 'wp-ingresso-evento'), 502); }
+        $token = json_decode(wp_remote_retrieve_body($response), true);
+        if (!is_array($token) || empty($token['access_token']) || empty($token['user_id'])) { wp_die(esc_html__('Resposta OAuth inválida do Mercado Pago.', 'wp-ingresso-evento'), 502); }
+        update_user_meta((int)$data['user_id'], '_wpie_mp_access_token', $this->encrypt((string)$token['access_token']));
+        if (!empty($token['refresh_token'])) { update_user_meta((int)$data['user_id'], '_wpie_mp_refresh_token', $this->encrypt((string)$token['refresh_token'])); }
+        update_user_meta((int)$data['user_id'], '_wpie_mp_token_expires', time() + absint($token['expires_in'] ?? 0));
+        update_user_meta((int)$data['user_id'], '_wpie_mp_user_id', sanitize_text_field((string)$token['user_id']));
+        update_user_meta((int)$data['user_id'], '_wpie_mp_auth_method', 'oauth');
+        wp_safe_redirect(add_query_arg(['wpie_tab'=>'recebimentos','wpie_oauth_connected'=>'1'], home_url('/'))); exit;
+    }
+}
