@@ -63,6 +63,7 @@ final class WPIE_Gateway_Admin {
         $s = $this->settings();
         $fee = get_option('wpie_settings', []);
         echo '<div class="wrap"><h1>' . esc_html__('Gateways, credenciamento e taxa de serviço', 'wp-ingresso-evento') . '</h1>';
+        if (isset($_GET['wpie_gateway_saved'])) { echo '<div class="notice notice-success"><p>' . esc_html__('Configurações salvas.', 'wp-ingresso-evento') . '</p></div>'; }
         echo '<p>' . esc_html__('Cadastre as credenciais comerciais e técnicas da plataforma. Segredos são armazenados criptografados no servidor e nunca são exibidos novamente.', 'wp-ingresso-evento') . '</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_gateway_admin">';
         wp_nonce_field('wpie_save_gateway_admin');
@@ -77,8 +78,9 @@ final class WPIE_Gateway_Admin {
                 $exists = !empty($p[$field]);
                 echo '<p><label>' . esc_html($label) . '<br><input type="password" autocomplete="new-password" name="providers[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="" class="regular-text" placeholder="' . esc_attr($exists ? 'Credencial salva — deixe vazio para manter' : 'Informe somente se já foi emitida pelo provedor') . '"></label></p>';
             }
+            echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][technical_approved]" value="1" ' . checked(!empty($p['technical_approved']), true, false) . '> Homologação técnica concluída (credenciais, split, webhook e validação testados)</label></p>';
             $adapter = in_array($key, self::LIVE_ADAPTERS, true);
-            $ready = $adapter && !empty($p['commercial_approved']) && !empty($p['client_id']) && !empty($p['client_secret']);
+            $ready = $adapter && !empty($p['commercial_approved']) && !empty($p['technical_approved']) && !empty($p['client_id']) && !empty($p['client_secret']);
             echo '<p><strong>' . ($adapter ? esc_html__('Adaptador de checkout presente no código', 'wp-ingresso-evento') : esc_html__('Adaptador de checkout ainda não implementado', 'wp-ingresso-evento')) . '</strong> — ';
             echo ($ready ? '<span style="color:green">Configuração comercial/técnica cadastrada; falta homologar o fluxo real.</span>' : '<span style="color:#996800">Não habilitado para vendas até cumprir os requisitos.</span>') . '</p>';
             echo '<p><label><input type="checkbox" disabled ' . checked($ready && $adapter, true, false) . '> Disponível no checkout (controle automático; não pode ser forçado manualmente)</label></p>';
@@ -97,6 +99,7 @@ final class WPIE_Gateway_Admin {
             $raw = is_array($incoming[$key] ?? null) ? $incoming[$key] : [];
             $saved[$key] = [
                 'commercial_approved' => !empty($raw['commercial_approved']) ? 1 : 0,
+                'technical_approved' => !empty($raw['technical_approved']) ? 1 : 0,
                 'environment' => (($raw['environment'] ?? '') === 'production') ? 'production' : 'sandbox',
             ];
             foreach (['client_id','client_secret','api_key','webhook_secret','platform_account_id'] as $field) {
