@@ -11,7 +11,7 @@
  */
 if (!defined('ABSPATH')) { exit; }
 
-define('WPIE_VERSION', '0.7.0');
+define('WPIE_VERSION', '0.8.0');
 define('WPIE_FILE', __FILE__);
 define('WPIE_PATH', plugin_dir_path(__FILE__));
 define('WPIE_URL', plugin_dir_url(__FILE__));
