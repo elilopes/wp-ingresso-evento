@@ -402,6 +402,7 @@ final class WPIE_Commerce {
         if ($payment_method === 'celcoin_itp') {
             $profiles = get_user_meta((int)$event->post_author, '_wpie_receiver_profiles', true);
             $receiver = is_array($profiles) ? ($profiles['celcoin_itp'] ?? []) : [];
+            foreach (['itp_cpf_cnpj','itp_name','itp_pix_key','itp_account_type','itp_ispb','itp_issuer','itp_account_number'] as $field) { $receiver[$field] = WPIE_Celcoin_ITP::decrypt((string)($receiver[$field] ?? '')); }
             $buyer_cpf = sanitize_text_field(wp_unslash($_POST['buyer_cpf'] ?? ''));
             $itp_url = WPIE_Celcoin_ITP::create_payment($order_id, $buyer_cpf, $receiver, $face_total + $fee_total);
             if (is_wp_error($itp_url)) {
