@@ -8,9 +8,16 @@ if (!defined('ABSPATH')) { exit; }
  * PSP/marketplace contract and split API are explicitly configured.
  */
 final class WPIE_Extra_Gateways {
-    private static function profile(int $user_id, string $provider): array {
+    private static function profile(int $user_id, string $provider, int $event_id = 0): array {
         $profiles = get_user_meta($user_id, '_wpie_receiver_profiles', true);
-        return is_array($profiles) && is_array($profiles[$provider] ?? null) ? $profiles[$provider] : [];
+        $profile = is_array($profiles) && is_array($profiles[$provider] ?? null) ? $profiles[$provider] : [];
+        if ($event_id > 0) {
+            $event_profiles = get_post_meta($event_id, '_wpie_receiver_profiles', true);
+            if (is_array($event_profiles) && is_array($event_profiles[$provider] ?? null)) {
+                $profile = array_merge($profile, array_filter($event_profiles[$provider], static fn($value) => $value !== '' && $value !== null));
+            }
+        }
+        return $profile;
     }
 
     private static function secret(string $value): string {
@@ -61,7 +68,7 @@ final class WPIE_Extra_Gateways {
             return new WP_Error('wpie_provider_disabled', 'Este provedor não está habilitado pelo administrador ou ainda não concluiu credenciamento e homologação.');
         }
         $user_id = (int)$event->post_author;
-        $profile = self::profile($user_id, $provider);
+        $profile = self::profile($user_id, $provider, (int)$event->ID);
         $user = get_userdata((int)get_post_field('post_author', $order_id));
         $order_nsu = 'WPIE-' . $order_id;
         $return_url = add_query_arg(['wpie_payment_return'=>$provider,'wpie_order'=>$order_id], get_permalink($event));
@@ -176,7 +183,7 @@ final class WPIE_Extra_Gateways {
 
     public static function verify_infinitepay(int $order_id, array $notification) {
         $user_id = absint(get_post_meta($order_id, '_wpie_infinitepay_user_id', true));
-        $profile = self::profile($user_id, 'infinitepay');
+        $profile = self::profile($user_id, 'infinitepay', (int)get_post_meta($order_id, '_wpie_event_id', true));
         $handle = ltrim(self::secret((string)($profile['infinitepay_handle'] ?? '')), '$');
         $api_key = self::secret((string)($profile['infinitepay_api_key'] ?? ''));
         $order_nsu = (string)get_post_meta($order_id, '_wpie_infinitepay_order_nsu', true);
@@ -201,7 +208,7 @@ final class WPIE_Extra_Gateways {
 
     public static function picpay_status(int $order_id) {
         $user_id = absint(get_post_meta($order_id, '_wpie_picpay_user_id', true));
-        $profile = self::profile($user_id, 'picpay');
+        $profile = self::profile($user_id, 'picpay', (int)get_post_meta($order_id, '_wpie_event_id', true));
         $token = self::picpay_token($profile);
         if (is_wp_error($token)) { return $token; }
         $reference = (string)get_post_meta($order_id, '_wpie_picpay_reference', true);
@@ -211,7 +218,7 @@ final class WPIE_Extra_Gateways {
 
     public static function stone_status(int $order_id) {
         $user_id = absint(get_post_meta($order_id, '_wpie_stone_user_id', true));
-        $profile = self::profile($user_id, 'stone');
+        $profile = self::profile($user_id, 'stone', (int)get_post_meta($order_id, '_wpie_event_id', true));
         $secret_key = self::secret((string)($profile['stone_secret_key'] ?? ''));
         $stone_id = (string)get_post_meta($order_id, '_wpie_stone_order_id', true);
         if (!$secret_key || !$stone_id) { return new WP_Error('wpie_stone_reference', 'Credenciais ou referência Stone ausentes.'); }
