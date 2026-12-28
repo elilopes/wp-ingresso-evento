@@ -9,7 +9,9 @@ final class WPIE_Plugin {
     }
     private function __construct() {
         require_once WPIE_PATH . 'includes/class-wpie-commerce.php';
+        require_once WPIE_PATH . 'includes/class-wpie-gateway-admin.php';
         new WPIE_Commerce();
+        new WPIE_Gateway_Admin();
         add_action('init', [$this, 'register_post_types']);
         add_action('init', [$this, 'register_shortcodes']);
         add_action('admin_menu', [$this, 'admin_menu']);
