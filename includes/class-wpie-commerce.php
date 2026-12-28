@@ -52,7 +52,11 @@ final class WPIE_Commerce {
     }
 
     public function maybe_upgrade(): void {
-        if (get_option('wpie_db_version') !== '1.0.0') { self::activate(); }
+        if (get_option('wpie_db_version') !== '1.0.0') {
+            self::activate();
+            $events=get_posts(['post_type'=>'wpie_event','post_status'=>'any','numberposts'=>-1]);
+            foreach ($events as $event) { $sectors=get_post_meta($event->ID,self::SECTOR_META,true); if (is_array($sectors) && $sectors) { $this->sync_inventory($event->ID,$sectors); } }
+        }
     }
 
     public function register_types(): void {
@@ -310,7 +314,7 @@ final class WPIE_Commerce {
         global $wpdb;
         // Compare-and-set makes repeated webhooks idempotent across concurrent requests.
         $claimed=$wpdb->update($wpdb->postmeta,['meta_value'=>'paid'],['post_id'=>$order_id,'meta_key'=>'_wpie_order_status','meta_value'=>'pending'],['%s'],['%d','%s','%s']);
-        if ($claimed !== 1) { return; }
+        if ($claimed !== 1) { if (get_post_meta($order_id,'_wpie_order_status',true)==='paid') { $this->ensure_tickets_issued($order_id); } return; }
         $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
         $items=get_post_meta($order_id,'_wpie_items',true);
         $table=$wpdb->prefix.'wpie_inventory';
@@ -320,9 +324,21 @@ final class WPIE_Commerce {
         update_post_meta($order_id,'_wpie_order_status','paid');
         update_post_meta($order_id,'_wpie_payment_id',$payment_id);
         update_post_meta($order_id,'_wpie_paid_at',current_time('mysql',true));
+        $this->ensure_tickets_issued($order_id);
+    }
+
+    private function ensure_tickets_issued(int $order_id): void {
+        $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
+        $items=get_post_meta($order_id,'_wpie_items',true);
+        $user_id=(int)get_post_field('post_author',$order_id);
         foreach ((array)$items as $item) {
-            for ($i=0;$i<(int)$item['quantity'];$i++) {
-                $issued=$this->issue_ticket($order_id,$event_id,(int)get_post_field('post_author',$order_id),$item);
+            $existing=get_posts(['post_type'=>'wpie_ticket','post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_query'=>[
+                ['key'=>'_wpie_order_id','value'=>$order_id],
+                ['key'=>'_wpie_sector','value'=>$item['name']]
+            ]]);
+            $missing=max(0,(int)$item['quantity']-count($existing));
+            for ($i=0;$i<$missing;$i++) {
+                $issued=$this->issue_ticket($order_id,$event_id,$user_id,$item);
                 if (!is_wp_error($issued)) { add_post_meta($order_id,'_wpie_ticket_id',$issued['ticket_id']); }
             }
         }
@@ -424,7 +440,7 @@ final class WPIE_Commerce {
         $body=$request->get_json_params();
         $payment_id=sanitize_text_field($body['data']['id']??$request->get_param('data.id')??'');
         if (!$order_id || !$payment_id) { return new WP_Error('wpie_invalid_notification','Notificação incompleta.',['status'=>400]); }
-        if (get_post_meta($order_id,'_wpie_order_status',true)==='paid') { return rest_ensure_response(['received'=>true,'duplicate'=>true]); }
+        if (get_post_meta($order_id,'_wpie_order_status',true)==='paid') { $this->ensure_tickets_issued($order_id); return rest_ensure_response(['received'=>true,'duplicate'=>true]); }
         $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
         $event=get_post($event_id);
         if (!$event) { return new WP_Error('wpie_order_not_found','Pedido não encontrado.',['status'=>404]); }
