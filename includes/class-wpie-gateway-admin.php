@@ -203,7 +203,7 @@ final class WPIE_Gateway_Admin {
         ob_start(); wp_nonce_field('wpie_save_receivers_' . $user_id); $html .= ob_get_clean();
         $html .= '<p><label>' . esc_html__('Onde usar a conta?', 'wp-ingresso-evento') . ' <select name="scope"><option value="all_events" ' . selected($scope, 'all_events', false) . '>Usar uma conta para todos os meus eventos</option><option value="per_event" ' . selected($scope, 'per_event', false) . '>Escolher a conta em cada evento</option></select></label></p>';
         $html .= '<p><label>' . esc_html__('Provedor padrão', 'wp-ingresso-evento') . ' <select name="default_provider">';
-        foreach (self::PROVIDERS as $key => $name) { $html .= '<option value="' . esc_attr($key) . '" ' . selected($provider, $key, false) . '>' . esc_html($name) . '</option>'; }
+        foreach (self::PROVIDERS as $key => $name) { $disabled = $key === 'ton' ? ' disabled' : ''; $html .= '<option value="' . esc_attr($key) . '" ' . selected($provider, $key, false) . $disabled . '>' . esc_html($name) . '</option>'; }
         $html .= '</select></label></p>';
         foreach (self::PROVIDERS as $key => $name) {
             $profile = is_array($profiles[$key] ?? null) ? $profiles[$key] : [];
@@ -238,7 +238,7 @@ final class WPIE_Gateway_Admin {
             ob_start(); wp_nonce_field('wpie_save_receivers_' . $user_id); $html .= ob_get_clean();
             $event_account = (string)get_post_meta($event->ID, '_wpie_receiver_account_ref', true);
             $html .= '<p><strong>' . esc_html($event->post_title) . '</strong> <select name="event_provider"><option value="inherit" ' . selected($selected_provider, 'inherit', false) . '>Herdar conta padrão</option>';
-            foreach (self::PROVIDERS as $key => $name) { $html .= '<option value="' . esc_attr($key) . '" ' . selected($selected_provider, $key, false) . '>' . esc_html($name) . '</option>'; }
+            foreach (self::PROVIDERS as $key => $name) { $disabled = $key === 'ton' ? ' disabled' : ''; $html .= '<option value="' . esc_attr($key) . '" ' . selected($selected_provider, $key, false) . $disabled . '>' . esc_html($name) . '</option>'; }
             $event_connect = wp_nonce_url(add_query_arg('event_id', $event->ID, admin_url('admin-post.php?action=wpie_admin_mp_connect')), 'wpie_organizer_mp_connect_' . $user_id . '_' . $event->ID);
             $html .= '</select> <input type="text" name="event_account_ref" value="' . esc_attr($event_account) . '" placeholder="ID da conta específica (opcional)"> <button type="submit">' . esc_html__('Salvar conta do evento', 'wp-ingresso-evento') . '</button> <a href="' . esc_url($event_connect) . '">' . esc_html__('Conectar conta deste evento via OAuth', 'wp-ingresso-evento') . '</a></p>';
             $html .= '<details><summary>' . esc_html__('Credenciais específicas deste evento (opcional; sobrescrevem as gerais)', 'wp-ingresso-evento') . '</summary>';
