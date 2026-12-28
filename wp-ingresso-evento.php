@@ -2,7 +2,7 @@
 /**
  * Plugin Name: WP Ingresso Eventos
  * Description: Gerenciamento de eventos, venda de ingressos e mesas, descontos e check-in por QR Code.
- * Version: 0.7.0
+ * Version: 0.8.0
  * Requires at least: 6.4
  * Requires PHP: 8.1
  * Author: WP Ingresso Eventos
