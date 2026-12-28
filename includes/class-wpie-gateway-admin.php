@@ -91,16 +91,22 @@ final class WPIE_Gateway_Admin {
         echo '<p class="description">' . esc_html__('A aprovação comercial não substitui a homologação técnica. Asaas, PagBank e Pagar.me ficam registrados, mas não aparecem no checkout enquanto seus adaptadores de cobrança, split, webhook, estorno e conciliação não estiverem implementados e testados.', 'wp-ingresso-evento') . '</p>';
         submit_button(__('Salvar configurações de gateways', 'wp-ingresso-evento'));
         echo '</form><hr><h2>' . esc_html__('Open Finance — iniciação de pagamentos', 'wp-ingresso-evento') . '</h2>';
-        echo '<p>' . esc_html__('Open Finance não é uma chave Pix nem uma transferência direta. Para iniciar pagamentos é necessário contratar/usar uma instituição iniciadora (ITP) participante e autorizada pelo Banco Central, com APIs, certificados e consentimento do pagador.', 'wp-ingresso-evento') . '</p>';
+        echo '<p>' . esc_html__('Parceiro implementado: Celcoin — Open Finance as a Service / Pagamento Instantâneo ITP com redirecionamento. O checkout só é liberado após credenciais, contrato, brandId, URL de retorno registrada e segredo de webhook.', 'wp-ingresso-evento') . '</p>';
         $of = get_option('wpie_open_finance', []); if (!is_array($of)) { $of = []; }
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_open_finance">'; wp_nonce_field('wpie_save_open_finance');
-        echo '<p><label>Parceiro ITP / instituição iniciadora<br><input class="regular-text" name="partner_name" value="' . esc_attr($of['partner_name'] ?? '') . '" placeholder="Nome do parceiro contratado"></label></p>';
-        echo '<p><label>Identificador comercial / tenant<br><input class="regular-text" name="tenant_id" value="' . esc_attr($of['tenant_id'] ?? '') . '"></label></p>';
-        echo '<p><label>Endpoint base documentado pelo parceiro<br><input class="regular-text" type="url" name="api_base" value="' . esc_attr($of['api_base'] ?? '') . '"></label></p>';
-        echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($of['contracted']), true, false) . '> Contrato comercial com ITP aprovado</label></p>';
-        echo '<p><label><input type="checkbox" name="production_certified" value="1" ' . checked(!empty($of['production_certified']), true, false) . '> Certificação e homologação de produção concluídas</label></p>';
-        echo '<p><strong>' . esc_html__('Status: integração Open Finance ainda não habilitada. A configuração do parceiro não libera pagamentos sem o adaptador ITP, assinatura de mensagens, fluxo de consentimento, consulta de status e webhook.', 'wp-ingresso-evento') . '</strong></p>';
-        submit_button(__('Salvar configuração do parceiro Open Finance', 'wp-ingresso-evento')); echo '</form></div>';
+        echo '<p><strong>Parceiro ITP:</strong> Celcoin</p>';
+        echo '<p><label>Ambiente <select name="environment"><option value="sandbox" ' . selected($of['environment'] ?? 'sandbox','sandbox',false) . '>Sandbox</option><option value="production" ' . selected($of['environment'] ?? 'sandbox','production',false) . '>Produção</option></select></label></p>';
+        echo '<p><label>Client ID<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($of['client_id']) ? 'Credencial salva — deixe vazio para manter' : 'Client ID Celcoin') . '"></label></p>';
+        echo '<p><label>Client Secret<br><input class="regular-text" type="password" autocomplete="new-password" name="client_secret" value="" placeholder="' . esc_attr(!empty($of['client_secret']) ? 'Credencial salva — deixe vazio para manter' : 'Client Secret Celcoin') . '"></label></p>';
+        echo '<p><label>Brand ID da instituição detentora<br><input class="regular-text" name="brand_id" value="' . esc_attr($of['brand_id'] ?? '') . '"></label></p>';
+        echo '<p><label>Segredo HMAC do webhook<br><input class="regular-text" type="password" autocomplete="new-password" name="webhook_secret" value="" placeholder="' . esc_attr(!empty($of['webhook_secret']) ? 'Segredo salvo — deixe vazio para manter' : 'Segredo emitido/configurado pela Celcoin') . '"></label></p>';
+        echo '<p>URL do webhook para cadastrar na Celcoin: <code>' . esc_html(rest_url('wpie/v1/celcoin-itp-webhook')) . '</code></p>';
+        echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($of['contracted']), true, false) . '> Contrato comercial ITP aprovado</label></p>';
+        echo '<p><label><input type="checkbox" name="redirect_registered" value="1" ' . checked(!empty($of['redirect_registered']), true, false) . '> URL de callback registrada e aprovada pela Celcoin</label></p>';
+        echo '<p><label><input type="checkbox" name="production_certified" value="1" ' . checked(!empty($of['production_certified']), true, false) . '> Homologação/certificação de produção concluída</label></p>';
+        echo '<p><label><input type="checkbox" name="enabled" value="1" ' . checked(!empty($of['enabled']), true, false) . '> Habilitar iniciação Celcoin no checkout</label></p>';
+        echo '<p><strong>Distribuição financeira:</strong> a API ITP documentada inicia pagamento para um único recebedor. O plugin registra a taxa da plataforma como valor a receber, mas não executa split automático por esta API. Para reter e distribuir a taxa automaticamente, será necessário contratar e integrar um produto de split/liquidação compatível, com aprovação comercial e técnica do parceiro. Não marque a integração como homologada para split sem esse produto.</p>';
+        submit_button(__('Salvar configuração Celcoin Open Finance', 'wp-ingresso-evento')); echo '</form></div>';
     }
 
     public function save_admin(): void {
@@ -133,8 +139,22 @@ final class WPIE_Gateway_Admin {
     public function save_open_finance(): void {
         if (!current_user_can('manage_options') || !check_admin_referer('wpie_save_open_finance')) { wp_die(esc_html__('Acesso não autorizado.', 'wp-ingresso-evento'), 403); }
         $old = get_option('wpie_open_finance', []); if (!is_array($old)) { $old = []; }
-        $data = ['partner_name'=>sanitize_text_field(wp_unslash($_POST['partner_name'] ?? '')), 'tenant_id'=>sanitize_text_field(wp_unslash($_POST['tenant_id'] ?? '')), 'api_base'=>esc_url_raw(wp_unslash($_POST['api_base'] ?? '')), 'contracted'=>!empty($_POST['contracted'])?1:0, 'production_certified'=>!empty($_POST['production_certified'])?1:0];
+        $data = [
+            'partner_name'=>'Celcoin',
+            'environment'=>(($_POST['environment'] ?? '') === 'production') ? 'production' : 'sandbox',
+            'brand_id'=>sanitize_text_field(wp_unslash($_POST['brand_id'] ?? '')),
+            'contracted'=>!empty($_POST['contracted'])?1:0,
+            'redirect_registered'=>!empty($_POST['redirect_registered'])?1:0,
+            'production_certified'=>!empty($_POST['production_certified'])?1:0,
+            'enabled'=>!empty($_POST['enabled'])?1:0,
+        ];
+        foreach (['client_id','client_secret','webhook_secret'] as $field) {
+            $value = trim(sanitize_text_field(wp_unslash($_POST[$field] ?? '')));
+            $data[$field] = $value !== '' ? WPIE_Celcoin_ITP::encrypt($value) : (string)($old[$field] ?? '');
+        }
+        if ($data['environment'] === 'production' && !$data['production_certified']) { $data['enabled'] = 0; }
         update_option('wpie_open_finance', $data, false);
+        delete_transient('wpie_celcoin_access_token');
         wp_safe_redirect(add_query_arg('wpie_gateway_saved','1',admin_url('edit.php?post_type=wpie_event&page=wpie-gateways'))); exit;
     }
 
