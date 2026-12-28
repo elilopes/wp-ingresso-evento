@@ -901,6 +901,11 @@ final class WPIE_Commerce {
         }
         $order_status = (string)get_post_meta($order_id, '_wpie_order_status', true);
         if (!in_array($order_status, ['pending','expired'], true)) { return; }
+        if ((string)($detail['id'] ?? '') !== $itp_id) { update_post_meta($order_id,'_wpie_celcoin_reconciliation_error','payment_initiation_id_mismatch'); return; }
+        $creditor = is_array($detail['creditor'] ?? null) ? $detail['creditor'] : [];
+        $creditor_document = preg_replace('/\\D+/', '', (string)($creditor['cpfCnpj'] ?? ''));
+        $expected_creditor_hash = (string)get_post_meta($order_id, '_wpie_celcoin_creditor_document_hash', true);
+        if (!$creditor_document || !$expected_creditor_hash || !hash_equals($expected_creditor_hash, hash('sha256', $creditor_document))) { update_post_meta($order_id,'_wpie_celcoin_reconciliation_error','creditor_mismatch'); return; }
         $payment = is_array($detail['payment'] ?? null) ? $detail['payment'] : [];
         $status = strtoupper((string)($payment['status'] ?? ''));
         $expected = (int)get_post_meta($order_id, '_wpie_total_cents', true);
