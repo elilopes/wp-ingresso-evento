@@ -603,8 +603,8 @@ final class WPIE_Commerce {
     }
 
     private function refresh_mp_token(string $refresh_token): array {
-        $client_id=defined('WPIE_MP_CLIENT_ID')?WPIE_MP_CLIENT_ID:'';
-        $secret=defined('WPIE_MP_CLIENT_SECRET')?WPIE_MP_CLIENT_SECRET:'';
+        $client_id=defined('WPIE_MP_CLIENT_ID')?WPIE_MP_CLIENT_ID:(class_exists('WPIE_Gateway_Admin')?WPIE_Gateway_Admin::platform_credential('mercadopago','client_id'):'');
+        $secret=defined('WPIE_MP_CLIENT_SECRET')?WPIE_MP_CLIENT_SECRET:(class_exists('WPIE_Gateway_Admin')?WPIE_Gateway_Admin::platform_credential('mercadopago','client_secret'):'');
         if (!$client_id || !$secret) { return []; }
         $response=wp_remote_post('https://api.mercadopago.com/oauth/token',[
             'timeout'=>25,'headers'=>['Content-Type'=>'application/json'],
@@ -667,7 +667,7 @@ final class WPIE_Commerce {
 
     public function start_oauth(): void {
         if (!is_user_logged_in() || !current_user_can('edit_posts')) { wp_die(esc_html__('Acesso não autorizado.','wp-ingresso-evento'),403); }
-        $client_id=defined('WPIE_MP_CLIENT_ID')?WPIE_MP_CLIENT_ID:'';
+        $client_id=defined('WPIE_MP_CLIENT_ID')?WPIE_MP_CLIENT_ID:(class_exists('WPIE_Gateway_Admin')?WPIE_Gateway_Admin::platform_credential('mercadopago','client_id'):'');
         if (!$client_id) { wp_die(esc_html__('Configure WPIE_MP_CLIENT_ID e WPIE_MP_CLIENT_SECRET no wp-config.php.','wp-ingresso-evento'),500); }
         $state=wp_generate_password(40,false,false);
         $event_id=absint($_GET['event_id']??0);
