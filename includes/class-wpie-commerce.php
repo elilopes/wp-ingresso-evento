@@ -279,6 +279,14 @@ final class WPIE_Commerce {
             }
             $stone_profile = is_array($receiver_profiles) ? ($receiver_profiles['stone'] ?? []) : [];
             $stone_flags = is_array($gateway_admin) ? ($gateway_admin['stone'] ?? []) : [];
+            if ($checkout_provider === 'paypal') {
+                $paypal_profile = is_array($receiver_profiles) ? ($receiver_profiles['paypal'] ?? []) : [];
+                $paypal_flags = is_array($gateway_admin) ? ($gateway_admin['paypal'] ?? []) : [];
+                if (!empty($paypal_flags['enabled']) && !empty($paypal_flags['commercial_approved']) && !empty($paypal_flags['technical_approved']) && !empty($paypal_profile['paypal_client_id']) && !empty($paypal_profile['paypal_client_secret']) && !empty($paypal_profile['paypal_webhook_id'])) {
+                    $provider_method_available = true;
+                    echo '<br><label><input type="radio" name="payment_method" value="paypal" checked> ' . esc_html__('PayPal — carteira digital', 'wp-ingresso-evento') . '</label>';
+                }
+            }
             if ($checkout_provider === 'stone' && !empty($stone_flags['enabled']) && !empty($stone_flags['commercial_approved']) && !empty($stone_flags['technical_approved']) && !empty($stone_profile['stone_secret_key'])) {
                 $provider_method_available = true;
                 echo '<br><label><input type="radio" name="payment_method" value="stone" checked> ' . esc_html__('Stone — Pix', 'wp-ingresso-evento') . '</label>';
@@ -458,7 +466,7 @@ final class WPIE_Commerce {
             update_post_meta($order_id, '_wpie_celcoin_distribution_status', $fee_total > 0 ? 'platform_fee_receivable_not_split' : 'no_platform_fee');
             wp_redirect($itp_url); exit;
         }
-        if (in_array($payment_method, ['picpay','infinitepay','stone'], true)) {
+        if (in_array($payment_method, ['picpay','infinitepay','stone','paypal'], true)) {
             $checkout = WPIE_Extra_Gateways::create($order_id, $payment_method, $event, $face_total + $fee_total);
             if (is_wp_error($checkout)) {
                 $this->release_inventory($event_id, $items);
@@ -871,6 +879,8 @@ final class WPIE_Commerce {
         register_rest_route('wpie/v1','/picpay-webhook',['methods'=>'POST','callback'=>[$this,'picpay_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/infinitepay-webhook',['methods'=>'POST','callback'=>[$this,'infinitepay_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/stone-webhook',['methods'=>'POST','callback'=>[$this,'stone_webhook'],'permission_callback'=>'__return_true']);
+        register_rest_route('wpie/v1','/paypal-return',['methods'=>'GET','callback'=>[$this,'paypal_return'],'permission_callback'=>'__return_true']);
+        register_rest_route('wpie/v1','/paypal-webhook',['methods'=>'POST','callback'=>[$this,'paypal_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/check-in',['methods'=>'POST','callback'=>[$this,'check_in'],'permission_callback'=>function(){return is_user_logged_in() && (current_user_can('manage_options') || current_user_can('edit_others_posts'));},'args'=>[
             'serial'=>['required'=>true,'type'=>'string'],'key'=>['required'=>true,'type'=>'string']
         ]]);
@@ -915,6 +925,76 @@ final class WPIE_Commerce {
             return new WP_Error('wpie_order_state_conflict','Não foi possível confirmar o pedido de forma segura.',['status'=>409]);
         }
         return rest_ensure_response(['received'=>true,'paid'=>true]);
+    }
+
+    private function complete_paypal_order(int $order_id, string $paypal_order_id) {
+        $captured = WPIE_Extra_Gateways::paypal_capture($order_id,$paypal_order_id);
+        if (is_wp_error($captured)) { return $captured; }
+        $status = (string)get_post_meta($order_id,'_wpie_order_status',true);
+        if ($status === 'paid') { $this->ensure_tickets_issued($order_id); return ['paid'=>true,'duplicate'=>true]; }
+        if ($status !== 'pending') {
+            update_post_meta($order_id,'_wpie_late_payment_id','paypal:'.$captured['capture_id']);
+            update_post_meta($order_id,'_wpie_order_status','paid_after_expiry_review');
+            wp_mail(get_option('admin_email'),__('Pagamento PayPal após expiração - WP Ingresso Eventos','wp-ingresso-evento'),
+                sprintf(__('O pedido %1$d foi capturado no PayPal após a reserva expirar. Nenhum ingresso foi emitido; verifique o pagamento e providencie reembolso ou solução manual.','wp-ingresso-evento'),$order_id));
+            return new WP_Error('wpie_paypal_late_payment','Pagamento capturado após expiração; encaminhado para revisão.',['status'=>409]);
+        }
+        $this->mark_order_paid($order_id,'paypal:'.$captured['capture_id']);
+        if (get_post_meta($order_id,'_wpie_order_status',true) !== 'paid') {
+            return new WP_Error('wpie_paypal_state_conflict','Não foi possível confirmar o pedido de forma segura.',['status'=>409]);
+        }
+        return ['paid'=>true,'capture_id'=>$captured['capture_id']];
+    }
+
+    public function paypal_return(WP_REST_Request $request) {
+        $order_id = absint($request->get_param('order_id'));
+        $state = sanitize_text_field((string)$request->get_param('state'));
+        $paypal_order_id = sanitize_text_field((string)$request->get_param('token'));
+        if (!$order_id || !$state || !$paypal_order_id || get_post_meta($order_id,'_wpie_payment_provider',true) !== 'paypal') {
+            return new WP_Error('wpie_paypal_return_invalid','Retorno PayPal incompleto ou inválido.',['status'=>400]);
+        }
+        $expected_hash = (string)get_post_meta($order_id,'_wpie_paypal_state_hash',true);
+        if (!$expected_hash || !hash_equals($expected_hash,hash('sha256',$state)) ||
+            !hash_equals((string)get_post_meta($order_id,'_wpie_paypal_order_id',true),$paypal_order_id)) {
+            return new WP_Error('wpie_paypal_return_state','Não foi possível validar a sessão de retorno PayPal.',['status'=>403]);
+        }
+        $result = $this->complete_paypal_order($order_id,$paypal_order_id);
+        $event_id = absint(get_post_meta($order_id,'_wpie_event_id',true));
+        $redirect = $event_id ? get_permalink($event_id) : home_url('/');
+        if (is_wp_error($result)) {
+            $redirect = add_query_arg(['wpie_paypal_result'=>'pending','wpie_order'=>$order_id],$redirect);
+        } else {
+            $redirect = add_query_arg(['wpie_paypal_result'=>'paid','wpie_order'=>$order_id],$redirect);
+        }
+        wp_safe_redirect($redirect);
+        exit;
+    }
+
+    public function paypal_webhook(WP_REST_Request $request) {
+        $body = $request->get_json_params();
+        if (!is_array($body) || empty($body['event_type'])) {
+            return new WP_Error('wpie_paypal_webhook_invalid','Evento PayPal inválido.',['status'=>400]);
+        }
+        $event_type = sanitize_text_field((string)$body['event_type']);
+        $resource = is_array($body['resource'] ?? null) ? $body['resource'] : [];
+        $paypal_order_id = '';
+        if ($event_type === 'CHECKOUT.ORDER.APPROVED' || $event_type === 'CHECKOUT.ORDER.COMPLETED') {
+            $paypal_order_id = sanitize_text_field((string)($resource['id'] ?? ''));
+        } elseif ($event_type === 'PAYMENT.CAPTURE.COMPLETED') {
+            $paypal_order_id = sanitize_text_field((string)($resource['supplementary_data']['related_ids']['order_id'] ?? ''));
+        } else {
+            return rest_ensure_response(['received'=>true,'ignored'=>true]);
+        }
+        if (!$paypal_order_id) { return new WP_Error('wpie_paypal_webhook_reference','Evento PayPal sem referência de pedido.',['status'=>400]); }
+        $orders = get_posts(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','numberposts'=>1,'fields'=>'ids','meta_key'=>'_wpie_paypal_order_id','meta_value'=>$paypal_order_id]);
+        if (!$orders) { return new WP_Error('wpie_paypal_order_missing','Pedido PayPal não encontrado.',['status'=>404]); }
+        $order_id = (int)$orders[0];
+        if (!WPIE_Extra_Gateways::verify_paypal_webhook($order_id,$request)) {
+            return new WP_Error('wpie_paypal_webhook_signature','Assinatura do webhook PayPal inválida ou Webhook ID não configurado.',['status'=>401]);
+        }
+        $result = $this->complete_paypal_order($order_id,$paypal_order_id);
+        if (is_wp_error($result) && $result->get_error_code() !== 'wpie_paypal_late_payment') { return $result; }
+        return rest_ensure_response(['received'=>true,'paid'=>!is_wp_error($result)]);
     }
 
     public function picpay_webhook(WP_REST_Request $request) {
