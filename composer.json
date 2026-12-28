@@ -1,0 +1,12 @@
+{
+  "name": "elilopes/wp-ingresso-evento",
+  "description": "Plugin WordPress de eventos e venda de ingressos com QR Code.",
+  "type": "wordpress-plugin",
+  "require": {
+    "php": "^8.1",
+    "endroid/qr-code": "^6.0"
+  },
+  "autoload": {
+    "classmap": ["includes/"]
+  }
+}
