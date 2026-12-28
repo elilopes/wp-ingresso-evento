@@ -797,6 +797,8 @@ final class WPIE_Commerce {
 
     public function register_routes(): void {
         register_rest_route('wpie/v1','/mercadopago-webhook',['methods'=>'POST','callback'=>[$this,'mercadopago_webhook'],'permission_callback'=>'__return_true']);
+        register_rest_route('wpie/v1','/celcoin-itp-callback',['methods'=>'GET','callback'=>[$this,'celcoin_itp_callback'],'permission_callback'=>'__return_true']);
+        register_rest_route('wpie/v1','/celcoin-itp-webhook',['methods'=>'POST','callback'=>[$this,'celcoin_itp_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/check-in',['methods'=>'POST','callback'=>[$this,'check_in'],'permission_callback'=>function(){return is_user_logged_in() && (current_user_can('manage_options') || current_user_can('edit_others_posts'));},'args'=>[
             'serial'=>['required'=>true,'type'=>'string'],'key'=>['required'=>true,'type'=>'string']
         ]]);
@@ -843,6 +845,78 @@ final class WPIE_Commerce {
         return rest_ensure_response(['received'=>true,'paid'=>true]);
     }
 
+    public function celcoin_itp_callback(WP_REST_Request $request) {
+        $state = sanitize_text_field((string)$request->get_param('state'));
+        $correlation = $state ? get_transient('wpie_celcoin_state_' . hash('sha256', $state)) : false;
+        $result = WPIE_Celcoin_ITP::process_callback($request);
+        if (is_wp_error($result)) { return $result; }
+        $order_id = is_array($correlation) ? absint($correlation['order_id'] ?? 0) : 0;
+        $event_id = $order_id ? (int)get_post_meta($order_id, '_wpie_event_id', true) : 0;
+        wp_safe_redirect(add_query_arg('wpie_open_finance', 'processing', $event_id ? get_permalink($event_id) : home_url('/')));
+        exit;
+    }
+
+    public function celcoin_itp_webhook(WP_REST_Request $request) {
+        if (!WPIE_Celcoin_ITP::valid_webhook($request)) { return new WP_Error('wpie_celcoin_invalid_signature', 'Assinatura do webhook Celcoin inválida.', ['status'=>401]); }
+        $event_key = sanitize_text_field((string)$request->get_header('x-celcoin-event-id'));
+        $dedupe = $event_key ? 'wpie_celcoin_event_' . hash('sha256', $event_key) : '';
+        if ($dedupe && get_transient($dedupe)) { return rest_ensure_response(['received'=>true,'duplicate'=>true]); }
+        $body = $request->get_json_params();
+        $data = is_array($body['data'] ?? null) ? $body['data'] : [];
+        $itp_id = sanitize_text_field((string)($data['paymentInitiationId'] ?? ''));
+        if (!$itp_id) { return new WP_Error('wpie_celcoin_webhook_invalid', 'Webhook sem paymentInitiationId.', ['status'=>400]); }
+        $orders = get_posts(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','numberposts'=>1,'fields'=>'ids','meta_key'=>'_wpie_celcoin_itp_id','meta_value'=>$itp_id]);
+        if (!$orders) { return new WP_Error('wpie_celcoin_order_missing', 'Pedido da notificação não encontrado.', ['status'=>404]); }
+        if ($dedupe) { set_transient($dedupe, 1, DAY_IN_SECONDS); }
+        $this->poll_celcoin_order((int)$orders[0]);
+        return rest_ensure_response(['received'=>true]);
+    }
+
+    public function poll_celcoin_order($order_id): void {
+        $order_id = absint($order_id);
+        if (!$order_id || get_post_meta($order_id, '_wpie_payment_provider', true) !== 'celcoin_itp' || get_post_meta($order_id, '_wpie_order_status', true) !== 'pending') { return; }
+        $itp_id = (string)get_post_meta($order_id, '_wpie_celcoin_itp_id', true);
+        if (!$itp_id) { return; }
+        $detail = WPIE_Celcoin_ITP::get_payment($itp_id);
+        if (is_wp_error($detail)) {
+            $attempts=(int)get_post_meta($order_id,'_wpie_celcoin_poll_attempts',true)+1;
+            update_post_meta($order_id,'_wpie_celcoin_poll_attempts',$attempts);
+            if ($attempts<20) { wp_schedule_single_event(time()+30,'wpie_celcoin_poll_order',[$order_id]); }
+            return;
+        }
+        $payment = is_array($detail['payment'] ?? null) ? $detail['payment'] : [];
+        $status = strtoupper((string)($payment['status'] ?? ''));
+        $expected = (int)get_post_meta($order_id, '_wpie_total_cents', true);
+        $actual = (int)round(((float)($payment['amount'] ?? 0))*100);
+        if ($status === 'ACSC') {
+            if ($actual !== $expected || (string)($payment['currency'] ?? 'BRL') !== 'BRL') { update_post_meta($order_id,'_wpie_celcoin_reconciliation_error','amount_or_currency_mismatch'); return; }
+            $ref=sanitize_text_field((string)($payment['endToEndId'] ?? $payment['paymentId'] ?? $itp_id));
+            $this->mark_order_paid($order_id,'celcoin:'.$ref);
+            if (get_post_meta($order_id,'_wpie_order_status',true)==='paid') {
+                update_post_meta($order_id,'_wpie_celcoin_payment_status','ACSC');
+                update_post_meta($order_id,'_wpie_celcoin_settled_at',current_time('mysql',true));
+            }
+            return;
+        }
+        if ($status === 'RJCT') { $this->fail_celcoin_order($order_id,(string)($payment['rejectionReason'] ?? 'RJCT')); return; }
+        $attempts=(int)get_post_meta($order_id,'_wpie_celcoin_poll_attempts',true)+1;
+        update_post_meta($order_id,'_wpie_celcoin_poll_attempts',$attempts);
+        update_post_meta($order_id,'_wpie_celcoin_payment_status',$status ?: 'UNKNOWN');
+        if ($attempts<20) { wp_schedule_single_event(time()+30,'wpie_celcoin_poll_order',[$order_id]); }
+    }
+
+    private function fail_celcoin_order(int $order_id, string $reason): void {
+        global $wpdb;
+        $claimed=$wpdb->update($wpdb->postmeta,['meta_value'=>'failed'],['post_id'=>$order_id,'meta_key'=>'_wpie_order_status','meta_value'=>'pending'],['%s'],['%d','%s','%s']);
+        if ($claimed!==1) { return; }
+        $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
+        $items=(array)get_post_meta($order_id,'_wpie_items',true);
+        $this->release_inventory($event_id,$items);
+        $discount_quantity=(int)get_post_meta($order_id,'_wpie_discount_quantity',true);
+        $discount_key=(string)get_post_meta($order_id,'_wpie_discount_code_key',true);
+        if ($discount_quantity>0 && $discount_key!=='') { $this->release_discount_inventory($event_id,$discount_key,$discount_quantity); }
+        update_post_meta($order_id,'_wpie_celcoin_rejection_reason',sanitize_text_field($reason));
+    }
     public function check_in(WP_REST_Request $request) {
         global $wpdb;
         $serial=sanitize_text_field($request->get_param('serial')); $key=sanitize_text_field($request->get_param('key'));
