@@ -728,7 +728,8 @@ final class WPIE_Commerce {
         if (is_wp_error($response) || wp_remote_retrieve_response_code($response)!==200) { return new WP_Error('wpie_payment_lookup_failed','Não foi possível confirmar o pagamento no Mercado Pago.',['status'=>502]); }
         $payment=json_decode(wp_remote_retrieve_body($response),true);
         $expected=(int)get_post_meta($order_id,'_wpie_total_cents',true);
-        $seller_id=get_user_meta((int)$event->post_author,'_wpie_payment_scope',true)==='per_event'
+        $event_uses_own_gateway=get_user_meta((int)$event->post_author,'_wpie_payment_scope',true)==='per_event' && get_post_meta((int)$event->ID,'_wpie_payment_provider',true)==='mercadopago';
+        $seller_id=$event_uses_own_gateway
             ? (string)get_post_meta((int)$event->ID,'_wpie_mp_user_id',true)
             : (string)get_user_meta((int)$event->post_author,'_wpie_mp_user_id',true);
         if (($payment['status']??'')!=='approved' || (string)($payment['external_reference']??'')!==(string)$order_id || (int)round(((float)($payment['transaction_amount']??0))*100)!==$expected || ($payment['currency_id']??'')!=='BRL' || ($seller_id && (string)($payment['collector_id']??'')!==$seller_id)) {
