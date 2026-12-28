@@ -233,6 +233,13 @@ final class WPIE_Commerce {
             echo '<p class="wpie-discount-field"><label>' . esc_html__('Código de desconto', 'wp-ingresso-evento') . '<input type="text" name="discount_code" maxlength="64" autocomplete="off" placeholder="' . esc_attr__('Digite seu código', 'wp-ingresso-evento') . '"></label></p>';
             echo '<p class="description">' . esc_html__('O desconto será validado e aplicado conforme a disponibilidade do código no momento da compra.', 'wp-ingresso-evento') . '</p>';
             $receiver_profiles = get_user_meta((int)get_post_field('post_author',$event_id), '_wpie_receiver_profiles', true);
+            if (!is_array($receiver_profiles)) { $receiver_profiles = []; }
+            $event_receiver_profiles = get_post_meta($event_id, '_wpie_receiver_profiles', true);
+            if (is_array($event_receiver_profiles)) {
+                foreach ($event_receiver_profiles as $profile_key=>$profile_values) {
+                    if (is_array($profile_values)) { $receiver_profiles[$profile_key] = array_merge((array)($receiver_profiles[$profile_key] ?? []), $profile_values); }
+                }
+            }
             $checkout_provider = (string)get_post_meta($event_id, '_wpie_receiver_provider', true);
             if ($checkout_provider === '' || $checkout_provider === 'inherit') { $checkout_provider = (string)get_user_meta((int)get_post_field('post_author',$event_id), '_wpie_receiver_provider', true); }
             if ($checkout_provider === '') { $checkout_provider = 'mercadopago'; }
@@ -247,7 +254,7 @@ final class WPIE_Commerce {
                 !empty($itp_profiles['itp_cpf_cnpj']) && !empty($itp_profiles['itp_pix_key']) && !empty($itp_profiles['itp_name']) &&
                 !empty($itp_profiles['itp_account_type']) && !empty($itp_profiles['itp_ispb']) && !empty($itp_profiles['itp_issuer']) && !empty($itp_profiles['itp_account_number']);
             if ($itp_ready && $checkout_provider === 'celcoin_itp') {
-                echo '<br><label><input type="radio" name="payment_method" value="celcoin_itp"> ' . esc_html__('Open Finance — Pix via Celcoin', 'wp-ingresso-evento') . '</label>';
+                echo '<br><label><input type="radio" name="payment_method" value="celcoin_itp" checked> ' . esc_html__('Open Finance — Pix via Celcoin', 'wp-ingresso-evento') . '</label>';
                 echo '<p class="description">' . esc_html__('Você será redirecionado ao aplicativo/site do seu banco para autorizar. O pedido só será confirmado após a Celcoin informar liquidação (ACSC).', 'wp-ingresso-evento') . '</p>';
                 echo '<p class="description">' . esc_html__('A API ITP liquida para um único recebedor. A taxa da plataforma está incluída no valor, mas não é descontada automaticamente neste fluxo; ela fica registrada como valor a receber da plataforma.', 'wp-ingresso-evento') . '</p>';
                 echo '<p><label>' . esc_html__('CPF do pagador (necessário para iniciar o pagamento)', 'wp-ingresso-evento') . '<input type="text" name="buyer_cpf" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9.\\-]{11,14}"></label></p>';
@@ -258,18 +265,18 @@ final class WPIE_Commerce {
             $picpay_profile = is_array($receiver_profiles) ? ($receiver_profiles['picpay'] ?? []) : [];
             $picpay_flags = is_array($gateway_admin) ? ($gateway_admin['picpay'] ?? []) : [];
             if ($checkout_provider === 'picpay' && !empty($picpay_flags['enabled']) && !empty($picpay_flags['commercial_approved']) && !empty($picpay_flags['technical_approved']) && !empty($picpay_profile['picpay_client_id']) && !empty($picpay_profile['picpay_client_secret']) && !empty($picpay_profile['picpay_seller_token'])) {
-                echo '<br><label><input type="radio" name="payment_method" value="picpay"> ' . esc_html__('PicPay — carteira digital', 'wp-ingresso-evento') . '</label>';
+                echo '<br><label><input type="radio" name="payment_method" value="picpay" checked> ' . esc_html__('PicPay — carteira digital', 'wp-ingresso-evento') . '</label>';
                 if (!$itp_ready) { echo '<p><label>' . esc_html__('CPF do comprador (obrigatório para PicPay)', 'wp-ingresso-evento') . '<input type="text" name="buyer_cpf" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9.\\-]{11,14}"></label></p>'; }
             }
             $infinite_profile = is_array($receiver_profiles) ? ($receiver_profiles['infinitepay'] ?? []) : [];
             $infinite_flags = is_array($gateway_admin) ? ($gateway_admin['infinitepay'] ?? []) : [];
             if ($checkout_provider === 'infinitepay' && !empty($infinite_flags['enabled']) && !empty($infinite_flags['commercial_approved']) && !empty($infinite_flags['technical_approved']) && (!empty($infinite_profile['infinitepay_handle']) || !empty($infinite_profile['infinitepay_api_key']))) {
-                echo '<br><label><input type="radio" name="payment_method" value="infinitepay"> ' . esc_html__('InfinitePay — Pix ou cartão', 'wp-ingresso-evento') . '</label>';
+                echo '<br><label><input type="radio" name="payment_method" value="infinitepay" checked> ' . esc_html__('InfinitePay — Pix ou cartão', 'wp-ingresso-evento') . '</label>';
             }
             $stone_profile = is_array($receiver_profiles) ? ($receiver_profiles['stone'] ?? []) : [];
             $stone_flags = is_array($gateway_admin) ? ($gateway_admin['stone'] ?? []) : [];
             if ($checkout_provider === 'stone' && !empty($stone_flags['enabled']) && !empty($stone_flags['commercial_approved']) && !empty($stone_flags['technical_approved']) && !empty($stone_profile['stone_secret_key'])) {
-                echo '<br><label><input type="radio" name="payment_method" value="stone"> ' . esc_html__('Stone — Pix', 'wp-ingresso-evento') . '</label>';
+                echo '<br><label><input type="radio" name="payment_method" value="stone" checked> ' . esc_html__('Stone — Pix', 'wp-ingresso-evento') . '</label>';
             }
             echo '</fieldset>';
             echo '<div class="wpie-purchase-total"><strong>' . esc_html__('Total estimado antes do desconto (com taxa de serviço):','wp-ingresso-evento') . '</strong> <output class="wpie-cart-total">R$ 0,00</output></div>';
