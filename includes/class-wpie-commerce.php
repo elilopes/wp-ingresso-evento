@@ -498,9 +498,27 @@ final class WPIE_Commerce {
                 ['key'=>'_wpie_order_id','value'=>$order_id],
                 ['key'=>'_wpie_sector_key','value'=>$item['sector_key']]
             ]]);
-            $missing=max(0,(int)$item['quantity']-count($existing));
-            for ($i=0;$i<$missing;$i++) {
-                $issued=$this->issue_ticket($order_id,$event_id,$user_id,$item);
+            $discounted_existing=0;
+            foreach ($existing as $ticket_id) {
+                if (get_post_meta($ticket_id,'_wpie_discount_applied',true)==='1') { $discounted_existing++; }
+            }
+            $discounted_target=(int)($item['discounted_quantity']??0);
+            $discounted_missing=max(0,$discounted_target-$discounted_existing);
+            for ($i=0;$i<$discounted_missing;$i++) {
+                $discounted_item=$item;
+                $discounted_item['unit_face_cents']=(int)($item['discounted_unit_face_cents']??$item['unit_face_cents']);
+                $discounted_item['unit_fee_cents']=(int)($item['discounted_unit_fee_cents']??$item['unit_fee_cents']);
+                $discounted_item['discount_applied']=true;
+                $issued=$this->issue_ticket($order_id,$event_id,$user_id,$discounted_item);
+                if (!is_wp_error($issued)) { add_post_meta($order_id,'_wpie_ticket_id',$issued['ticket_id']); }
+            }
+            $regular_existing=max(0,count($existing)-$discounted_existing);
+            $regular_target=max(0,(int)$item['quantity']-$discounted_target);
+            $regular_missing=max(0,$regular_target-$regular_existing);
+            for ($i=0;$i<$regular_missing;$i++) {
+                $regular_item=$item;
+                $regular_item['discount_applied']=false;
+                $issued=$this->issue_ticket($order_id,$event_id,$user_id,$regular_item);
                 if (!is_wp_error($issued)) { add_post_meta($order_id,'_wpie_ticket_id',$issued['ticket_id']); }
             }
         }
@@ -520,6 +538,7 @@ final class WPIE_Commerce {
         update_post_meta($ticket_id,'_wpie_sector_key',$item['sector_key']);
         update_post_meta($ticket_id,'_wpie_ticket_status','valid');
         update_post_meta($ticket_id,'_wpie_checkin_at','');
+        update_post_meta($ticket_id,'_wpie_discount_applied',!empty($item['discount_applied'])?'1':'0');
         update_post_meta($ticket_id,'_wpie_face_value_cents',(int)$item['unit_face_cents']);
         update_post_meta($ticket_id,'_wpie_service_fee_cents',(int)$item['unit_fee_cents']);
         return ['ticket_id'=>$ticket_id,'serial'=>$serial];
