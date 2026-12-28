@@ -159,6 +159,7 @@ final class WPIE_Celcoin_ITP {
         update_post_meta($order_id, '_wpie_celcoin_itp_id', $id);
         update_post_meta($order_id, '_wpie_celcoin_state_hash', hash('sha256', $state));
         update_post_meta($order_id, '_wpie_celcoin_amount_cents', $amount_cents);
+        update_post_meta($order_id, '_wpie_celcoin_creditor_document_hash', hash('sha256', $tax_id));
         set_transient('wpie_celcoin_state_' . hash('sha256', $state), ['order_id'=>$order_id,'itp_id'=>$id], 10 * MINUTE_IN_SECONDS);
         return $url;
     }
