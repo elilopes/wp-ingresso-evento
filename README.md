@@ -8,17 +8,25 @@ O organizador configura cada evento para vender **somente ingressos**, **somente
 
 Setores sugeridos: Popular, Pista, VIP, Elite, Front-stage, Camarote avulso e Camarote grupo. A quantidade 0 representa estoque ilimitado. O visitante seleciona quantidades nos controles − / +; o carrinho apresenta preço unitário com taxa de serviço e total antes de ir ao checkout.
 
-## Regra financeira e Mercado Pago
-O comprador paga preço-base + taxa de serviço. A taxa é informada como `marketplace_fee` na preferência Checkout Pro; o organizador recebe a parte restante diretamente na própria conta Mercado Pago, de acordo com as regras do Split 1:1. Cada organizador precisa autorizar a plataforma via OAuth. É necessário configurar `WPIE_MP_CLIENT_ID` e `WPIE_MP_CLIENT_SECRET` no `wp-config.php`, e cadastrar no painel do aplicativo Mercado Pago o redirect URI `https://SEU-DOMINIO/wp-admin/admin-post.php?action=wpie_mp_oauth_callback`. A conta do marketplace e as contas vendedoras precisam atender aos pré-requisitos do Mercado Pago, incluindo KYC e habilitação do modelo marketplace. Verifique os requisitos e condições na documentação oficial antes de ativar pagamentos reais.
+## Recebimentos do organizador e sistemas de pagamento
+Na área **Meus dados**, o organizador pode configurar o recebimento para:
+- **Todos os eventos:** usar uma única conta/credencial Mercado Pago como padrão.
+- **Cada evento:** abrir **Meus eventos** e configurar a conta recebedora separadamente para cada evento, ou herdar a configuração geral.
 
-Exemplo de configuração no `wp-config.php` (use credenciais de teste durante homologação):
+O Mercado Pago pode ser conectado por **OAuth** (recomendado para Marketplace) ou configurado com um **Access Token privado** da API. O campo de ID identifica a conta recebedora e ajuda a validar o destinatário; o ID sozinho não autentica nem permite receber pagamentos. Não cole códigos OAuth temporários, senha da conta ou Public Key no campo de Access Token. O token privado é criptografado no servidor com AES-256-GCM e nunca é exibido novamente.
+
+Para OAuth, configure `WPIE_MP_CLIENT_ID` e `WPIE_MP_CLIENT_SECRET` no `wp-config.php` e cadastre o redirect URI `https://SEU-DOMINIO/wp-admin/admin-post.php?action=wpie_mp_oauth_callback` no aplicativo Mercado Pago. A renovação de tokens OAuth é feita pelo servidor. O modo Access Token manual só deve ser usado com credencial de vendedor vinculada à aplicação Marketplace e autorizada a operar o split; um token de API comum de outra aplicação não garante o repasse da taxa da plataforma.
+
+**Gateway efetivamente integrado nesta versão: Mercado Pago Checkout Pro Marketplace 1:1.** O checkout do Mercado Pago pode exibir PIX, cartões e outros meios habilitados para a conta e para a transação, conforme disponibilidade do próprio Mercado Pago. Isso não significa que outros gateways estejam integrados. Stripe Connect, Pagar.me, Asaas, PagBank, PicPay e outros provedores ainda precisam de adaptadores próprios, credenciais, webhooks, regras de split e homologação; não devem ser selecionados como se já estivessem operacionais.
+
+Exemplo de configuração das credenciais da aplicação no `wp-config.php` (use credenciais de teste durante homologação):
 
 ```php
 define('WPIE_MP_CLIENT_ID', 'SEU_CLIENT_ID');
 define('WPIE_MP_CLIENT_SECRET', 'SEU_CLIENT_SECRET');
 ```
 
-O plugin usa o access token OAuth individual do organizador no backend, renova-o usando refresh token e envia a comissão da plataforma no checkout. Não coloque credenciais no JavaScript, páginas públicas ou repositório.
+O comprador paga o preço-base mais a taxa de serviço. A preferência envia `marketplace_fee` para o split, de acordo com as regras e habilitação Marketplace do Mercado Pago. O organizador precisa autorizar a plataforma e cumprir os requisitos da conta vendedora. Não coloque credenciais no JavaScript, páginas públicas ou repositório.
 
 ## Códigos de desconto
 Na aba **Meus eventos**, o organizador pode cadastrar códigos exclusivos por evento, escolhendo desconto percentual ou valor fixo por unidade, quantidade máxima de ingressos/mesas contemplados e se o código vale para ingressos, mesas ou ambos. A quantidade promocional é controlada no banco com reserva atômica: unidades ficam reservadas durante o checkout, são contabilizadas após a confirmação do pagamento e retornam à disponibilidade quando o pedido expira ou falha. Se o limite do código for menor que a quantidade comprada, somente as unidades promocionais recebem desconto; as demais são cobradas pelo preço normal. O comprador informa o código no formulário de compra. O servidor valida o código e recalcula os valores antes de criar o checkout; não confie em valores enviados pelo navegador.
