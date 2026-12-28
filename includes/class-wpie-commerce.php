@@ -244,6 +244,7 @@ final class WPIE_Commerce {
             if ($itp_ready) {
                 echo '<br><label><input type="radio" name="payment_method" value="celcoin_itp"> ' . esc_html__('Open Finance — Pix via Celcoin', 'wp-ingresso-evento') . '</label>';
                 echo '<p class="description">' . esc_html__('Você será redirecionado ao aplicativo/site do seu banco para autorizar. O pedido só será confirmado após a Celcoin informar liquidação (ACSC).', 'wp-ingresso-evento') . '</p>';
+                echo '<p class="description">' . esc_html__('A API ITP liquida para um único recebedor. A taxa da plataforma está incluída no valor, mas não é descontada automaticamente neste fluxo; ela fica registrada como valor a receber da plataforma.', 'wp-ingresso-evento') . '</p>';
                 echo '<p><label>' . esc_html__('CPF do pagador (necessário para iniciar o pagamento)', 'wp-ingresso-evento') . '<input type="text" name="buyer_cpf" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9.\\-]{11,14}"></label></p>';
             } else {
                 echo '<br><label><input type="radio" disabled> ' . esc_html__('Open Finance — indisponível até concluir credenciamento Celcoin e dados bancários do organizador', 'wp-ingresso-evento') . '</label>';
