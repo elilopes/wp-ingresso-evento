@@ -14,10 +14,11 @@ final class WPIE_Gateway_Admin {
         'picpay' => 'PicPay Empresas / Carteira PicPay',
         'infinitepay' => 'InfinitePay',
         'stone' => 'Stone / Pagar.me v5',
+        'paypal' => 'PayPal Checkout',
         'ton' => 'Ton (sem API pública de checkout confirmada)',
         'celcoin_itp' => 'Celcoin Open Finance (ITP)',
     ];
-    private const LIVE_ADAPTERS = ['mercadopago','picpay','infinitepay','stone'];
+    private const LIVE_ADAPTERS = ['mercadopago','picpay','infinitepay','stone','paypal'];
 
     public function __construct() {
         add_action('admin_menu', [$this, 'admin_menu'], 30);
@@ -96,12 +97,14 @@ final class WPIE_Gateway_Admin {
             echo ($ready ? '<span style="color:green">Gateway habilitado no painel. Execute a homologação ponta a ponta antes de operar em produção.</span>' : '<span style="color:#996800">Não habilitado para vendas até cumprir os requisitos.</span>') . '</p>';
             echo '<p><label><input type="checkbox" disabled ' . checked($ready && $adapter, true, false) . '> Disponível no checkout (controle automático; não pode ser forçado manualmente)</label></p>';
         }
-        echo '<p class="description">' . esc_html__('A aprovação comercial não substitui a homologação técnica. Asaas, PagBank e Pagar.me legado continuam indisponíveis. PicPay, InfinitePay e Stone exigem credenciais próprias do organizador e confirmação real por API; a habilitação administrativa não substitui homologação do contrato. Ton permanece indisponível por falta de API pública de checkout documentada.', 'wp-ingresso-evento') . '</p>';
+        echo '<p class="description">' . esc_html__('A aprovação comercial não substitui a homologação técnica. Asaas, PagBank e Pagar.me legado continuam indisponíveis. PicPay, InfinitePay, Stone e PayPal exigem credenciais próprias do organizador e confirmação real por API; a habilitação administrativa não substitui homologação do contrato. Ton permanece indisponível por falta de API pública de checkout documentada.', 'wp-ingresso-evento') . '</p>';
         echo '<hr><h2>' . esc_html__('URLs de notificação dos gateways', 'wp-ingresso-evento') . '</h2>';
         echo '<p>PicPay: o plugin envia o callbackUrl em cada criação de pagamento; o organizador precisa cadastrar o x-seller-token fornecido pelo PicPay na aba Recebimentos.</p>';
         echo '<p>InfinitePay: a webhook_url é enviada automaticamente em cada link de checkout; não é necessário cadastrar uma URL fixa no painel da InfinitePay.</p>';
         echo '<p>Stone/Pagar.me v5: cadastre no painel/API da conta recebedora o webhook HTTPS abaixo. A notificação só agenda uma consulta autenticada à API, nunca confirma o pagamento diretamente.</p>';
         echo '<p><strong>Webhook Stone:</strong> <code>' . esc_html(rest_url('wpie/v1/stone-webhook')) . '</code></p>';
+        echo '<p>PayPal: cadastre a URL abaixo no painel de desenvolvedor de cada aplicação do organizador e copie o Webhook ID para Recebimentos. Assine os eventos CHECKOUT.ORDER.APPROVED e PAYMENT.CAPTURE.COMPLETED.</p>';
+        echo '<p><strong>Webhook PayPal:</strong> <code>' . esc_html(rest_url('wpie/v1/paypal-webhook')) . '</code></p>';
         submit_button(__('Salvar configurações de gateways', 'wp-ingresso-evento'));
         echo '</form><hr><h2>' . esc_html__('Open Finance — iniciação de pagamentos', 'wp-ingresso-evento') . '</h2>';
         echo '<p>' . esc_html__('Parceiro implementado: Celcoin — Open Finance as a Service / Pagamento Instantâneo ITP com redirecionamento. O checkout só é liberado após credenciais, contrato, brandId, URL de retorno registrada e segredo de webhook.', 'wp-ingresso-evento') . '</p>';
@@ -212,10 +215,11 @@ final class WPIE_Gateway_Admin {
             if ($key === 'picpay') { $fields = ['picpay_client_id'=>'PicPay Client ID', 'picpay_client_secret'=>'PicPay Client Secret', 'picpay_seller_token'=>'PicPay x-seller-token (webhook)']; }
             if ($key === 'infinitepay') { $fields = ['infinitepay_handle'=>'InfiniteTag (sem $)', 'infinitepay_api_key'=>'InfinitePay API Key (obrigatória para link de uso único e expiração)']; }
             if ($key === 'stone') { $fields = ['stone_secret_key'=>'Stone/Pagar.me Secret Key']; }
+            if ($key === 'paypal') { $fields = ['paypal_client_id'=>'PayPal REST Client ID','paypal_client_secret'=>'PayPal REST Secret','paypal_webhook_id'=>'PayPal Webhook ID (configurado no painel PayPal)']; }
             if ($key === 'celcoin_itp') { $fields = ['itp_cpf_cnpj'=>'CPF/CNPJ do recebedor', 'itp_name'=>'Nome do titular da conta', 'itp_pix_key'=>'Chave Pix do recebedor', 'itp_account_type'=>'Tipo de conta (CACC/SVGS/TRAN)', 'itp_ispb'=>'ISPB (8 dígitos)', 'itp_issuer'=>'Agência', 'itp_account_number'=>'Número da conta com dígito']; }
             foreach ($fields as $field => $label) {
                 $field_value = (string)($profile[$field] ?? '');
-                $is_secret = in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key'], true);
+                $is_secret = in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id'], true);
                 if (($key === 'celcoin_itp' && strpos($field, 'itp_') === 0) || $is_secret || in_array($field, ['picpay_client_id','infinitepay_handle'], true)) {
                     if ($field_value !== '') { $field_value = WPIE_Celcoin_ITP::decrypt($field_value); }
                 }
@@ -248,6 +252,7 @@ final class WPIE_Gateway_Admin {
                 'picpay'=>['picpay_client_id'=>'PicPay Client ID','picpay_client_secret'=>'PicPay Client Secret','picpay_seller_token'=>'PicPay x-seller-token'],
                 'infinitepay'=>['infinitepay_handle'=>'InfiniteTag','infinitepay_api_key'=>'InfinitePay API Key'],
                 'stone'=>['stone_secret_key'=>'Stone/Pagar.me Secret Key'],
+                'paypal'=>['paypal_client_id'=>'PayPal REST Client ID','paypal_client_secret'=>'PayPal REST Secret','paypal_webhook_id'=>'PayPal Webhook ID'],
             ] as $event_provider_key=>$event_fields) {
                 $html .= '<fieldset><legend>' . esc_html(self::PROVIDERS[$event_provider_key]) . '</legend>';
                 foreach ($event_fields as $event_field=>$event_label) {
@@ -300,6 +305,7 @@ final class WPIE_Gateway_Admin {
                 'picpay'=>['picpay_client_id','picpay_client_secret','picpay_seller_token'],
                 'infinitepay'=>['infinitepay_handle','infinitepay_api_key'],
                 'stone'=>['stone_secret_key'],
+                'paypal'=>['paypal_client_id','paypal_client_secret','paypal_webhook_id'],
             ] as $event_provider_key=>$event_fields) {
                 foreach ($event_fields as $event_field) {
                     $raw = trim(sanitize_text_field((string)($event_profiles_input[$event_provider_key][$event_field] ?? '')));
@@ -336,7 +342,7 @@ final class WPIE_Gateway_Admin {
                     'itp_issuer' => WPIE_Celcoin_ITP::encrypt(preg_replace('/\\D+/', '', (string)($row['itp_issuer'] ?? ''))),
                     'itp_account_number' => WPIE_Celcoin_ITP::encrypt(sanitize_text_field($row['itp_account_number'] ?? '')),
                 ];
-                foreach (['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key'] as $secret_field) {
+                foreach (['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id'] as $secret_field) {
                     $raw_secret = trim(sanitize_text_field((string)($row[$secret_field] ?? '')));
                     $clean[$key][$secret_field] = $raw_secret !== ''
                         ? WPIE_Celcoin_ITP::encrypt($raw_secret)
