@@ -193,7 +193,7 @@ final class WPIE_Celcoin_ITP {
         update_post_meta($order_id, '_wpie_celcoin_consent_processed', 1);
         update_post_meta($order_id, '_wpie_celcoin_callback_at', time());
         delete_transient($key);
-        wp_schedule_single_event(time() + 30, 'wpie_celcoin_poll_order', [$order_id]);
+        wp_schedule_single_event(time() + 5, 'wpie_celcoin_poll_order', [$order_id]);
         return rest_ensure_response(['received'=>true,'status'=>'processing','message'=>'Autorização recebida. Aguardando liquidação Pix.']);
     }
 
