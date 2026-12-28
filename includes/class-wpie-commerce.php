@@ -28,6 +28,7 @@ final class WPIE_Commerce {
         add_action('admin_post_wpie_mp_oauth_callback', [$this, 'oauth_callback']);
         add_action('rest_api_init', [$this, 'register_routes']);
         add_action('wpie_celcoin_poll_order', [$this, 'poll_celcoin_order']);
+        add_action('wpie_stone_poll_order', [$this, 'poll_stone_order']);
         add_shortcode('wpie_area_usuario', [$this, 'render_account_area']);
         add_shortcode('wpie_checkin', [$this, 'render_scanner']);
         add_action('wp_enqueue_scripts', [$this, 'register_assets']);
@@ -249,11 +250,36 @@ final class WPIE_Commerce {
             } else {
                 echo '<br><label><input type="radio" disabled> ' . esc_html__('Open Finance — indisponível até concluir credenciamento Celcoin e dados bancários do organizador', 'wp-ingresso-evento') . '</label>';
             }
+            $gateway_admin = get_option('wpie_gateway_admin', []);
+            $picpay_profile = is_array($receiver_profiles) ? ($receiver_profiles['picpay'] ?? []) : [];
+            $picpay_flags = is_array($gateway_admin) ? ($gateway_admin['picpay'] ?? []) : [];
+            if (!empty($picpay_flags['enabled']) && !empty($picpay_flags['commercial_approved']) && !empty($picpay_flags['technical_approved']) && !empty($picpay_profile['picpay_client_id']) && !empty($picpay_profile['picpay_client_secret']) && !empty($picpay_profile['picpay_seller_token'])) {
+                echo '<br><label><input type="radio" name="payment_method" value="picpay"> ' . esc_html__('PicPay — carteira digital', 'wp-ingresso-evento') . '</label>';
+                echo '<p><label>' . esc_html__('CPF do comprador (obrigatório para PicPay)', 'wp-ingresso-evento') . '<input type="text" name="buyer_cpf" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9.\\-]{11,14}"></label></p>';
+            }
+            $infinite_profile = is_array($receiver_profiles) ? ($receiver_profiles['infinitepay'] ?? []) : [];
+            $infinite_flags = is_array($gateway_admin) ? ($gateway_admin['infinitepay'] ?? []) : [];
+            if (!empty($infinite_flags['enabled']) && !empty($infinite_flags['commercial_approved']) && !empty($infinite_flags['technical_approved']) && (!empty($infinite_profile['infinitepay_handle']) || !empty($infinite_profile['infinitepay_api_key']))) {
+                echo '<br><label><input type="radio" name="payment_method" value="infinitepay"> ' . esc_html__('InfinitePay — Pix ou cartão', 'wp-ingresso-evento') . '</label>';
+            }
+            $stone_profile = is_array($receiver_profiles) ? ($receiver_profiles['stone'] ?? []) : [];
+            $stone_flags = is_array($gateway_admin) ? ($gateway_admin['stone'] ?? []) : [];
+            if (!empty($stone_flags['enabled']) && !empty($stone_flags['commercial_approved']) && !empty($stone_flags['technical_approved']) && !empty($stone_profile['stone_secret_key'])) {
+                echo '<br><label><input type="radio" name="payment_method" value="stone"> ' . esc_html__('Stone — Pix', 'wp-ingresso-evento') . '</label>';
+            }
             echo '</fieldset>';
             echo '<div class="wpie-purchase-total"><strong>' . esc_html__('Total estimado antes do desconto (com taxa de serviço):','wp-ingresso-evento') . '</strong> <output class="wpie-cart-total">R$ 0,00</output></div>';
             echo '<button type="submit" class="wpie-buy-submit">' . esc_html__('Continuar para pagamento','wp-ingresso-evento') . '</button></form>';
         }
         echo '</section>';
+        $stone_order_id = absint($_GET['wpie_stone_order'] ?? 0);
+        if ($stone_order_id && (int)get_post_meta($stone_order_id,'_wpie_event_id',true)===$event_id && (int)get_post_field('post_author',$stone_order_id)===get_current_user_id() && get_post_meta($stone_order_id,'_wpie_payment_provider',true)==='stone' && get_post_meta($stone_order_id,'_wpie_order_status',true)==='pending') {
+            $stone_payload = (string)get_post_meta($stone_order_id,'_wpie_stone_qr_code',true);
+            $stone_qr = $stone_payload ? $this->qr_data_uri($stone_payload) : '';
+            echo '<section class="wpie-manual-payment"><h2>' . esc_html__('Pague com Pix — Stone', 'wp-ingresso-evento') . '</h2><p>' . esc_html__('Escaneie o QR Code ou copie o código Pix. A confirmação será consultada diretamente na API Stone.', 'wp-ingresso-evento') . '</p>';
+            if ($stone_qr) { echo '<img alt="' . esc_attr__('QR Code Pix Stone', 'wp-ingresso-evento') . '" src="' . esc_attr($stone_qr) . '" style="max-width:280px;height:auto">'; }
+            echo '<textarea readonly rows="4" style="width:100%">' . esc_textarea($stone_payload) . '</textarea></section>';
+        }
         $manual_order_id = absint($_GET['wpie_manual_order'] ?? 0);
         if ($manual_order_id && (int)get_post_meta($manual_order_id,'_wpie_event_id',true)===$event_id && (int)get_post_field('post_author',$manual_order_id)===get_current_user_id() && get_post_meta($manual_order_id,'_wpie_order_status',true)==='pending_manual') {
             $payload=(string)get_post_meta($manual_order_id,'_wpie_pix_payload',true); $qr=$payload ? $this->qr_data_uri($payload) : '';
@@ -281,7 +307,7 @@ final class WPIE_Commerce {
         $event = get_post($event_id);
         if (!$event || $event->post_type !== 'wpie_event' || $event->post_status !== 'publish') { wp_die(esc_html__('Evento indisponível.', 'wp-ingresso-evento'), 404); }
         $payment_method = sanitize_key(wp_unslash($_POST['payment_method'] ?? 'mercadopago'));
-        if (!in_array($payment_method, ['mercadopago','pix_manual','celcoin_itp'], true)) { $payment_method = 'mercadopago'; }
+        if (!in_array($payment_method, ['mercadopago','pix_manual','celcoin_itp','picpay','infinitepay','stone'], true)) { $payment_method = 'mercadopago'; }
         $receiver_provider = (string)get_post_meta($event_id, '_wpie_receiver_provider', true);
         if ($receiver_provider === '' || $receiver_provider === 'inherit') { $receiver_provider = (string)get_user_meta((int)$event->post_author, '_wpie_receiver_provider', true); }
         if ($receiver_provider === '') { $receiver_provider = 'mercadopago'; }
@@ -413,6 +439,18 @@ final class WPIE_Commerce {
             }
             update_post_meta($order_id, '_wpie_celcoin_distribution_status', $fee_total > 0 ? 'platform_fee_receivable_not_split' : 'no_platform_fee');
             wp_redirect($itp_url); exit;
+        }
+        if (in_array($payment_method, ['picpay','infinitepay','stone'], true)) {
+            $checkout = WPIE_Extra_Gateways::create($order_id, $payment_method, $event, $face_total + $fee_total);
+            if (is_wp_error($checkout)) {
+                $this->release_inventory($event_id, $items);
+                if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); }
+                update_post_meta($order_id, '_wpie_order_status', 'failed');
+                wp_die(esc_html($checkout->get_error_message()), 502);
+            }
+            update_post_meta($order_id, '_wpie_extra_gateway_distribution_status', $fee_total > 0 ? 'platform_fee_due_not_split' : 'no_platform_fee');
+            wp_safe_redirect($checkout);
+            exit;
         }
         $organizer_token = $this->get_organizer_token((int)$event->post_author, $event_id);
         if (!$organizer_token) {
@@ -812,6 +850,9 @@ final class WPIE_Commerce {
         register_rest_route('wpie/v1','/mercadopago-webhook',['methods'=>'POST','callback'=>[$this,'mercadopago_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/celcoin-itp-callback',['methods'=>'GET','callback'=>[$this,'celcoin_itp_callback'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/celcoin-itp-webhook',['methods'=>'POST','callback'=>[$this,'celcoin_itp_webhook'],'permission_callback'=>'__return_true']);
+        register_rest_route('wpie/v1','/picpay-webhook',['methods'=>'POST','callback'=>[$this,'picpay_webhook'],'permission_callback'=>'__return_true']);
+        register_rest_route('wpie/v1','/infinitepay-webhook',['methods'=>'POST','callback'=>[$this,'infinitepay_webhook'],'permission_callback'=>'__return_true']);
+        register_rest_route('wpie/v1','/stone-webhook',['methods'=>'POST','callback'=>[$this,'stone_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/check-in',['methods'=>'POST','callback'=>[$this,'check_in'],'permission_callback'=>function(){return is_user_logged_in() && (current_user_can('manage_options') || current_user_can('edit_others_posts'));},'args'=>[
             'serial'=>['required'=>true,'type'=>'string'],'key'=>['required'=>true,'type'=>'string']
         ]]);
@@ -856,6 +897,110 @@ final class WPIE_Commerce {
             return new WP_Error('wpie_order_state_conflict','Não foi possível confirmar o pedido de forma segura.',['status'=>409]);
         }
         return rest_ensure_response(['received'=>true,'paid'=>true]);
+    }
+
+    public function picpay_webhook(WP_REST_Request $request) {
+        $body = $request->get_json_params();
+        $reference = sanitize_text_field((string)($body['referenceId'] ?? ''));
+        if (!$reference) { return new WP_Error('wpie_picpay_callback_invalid','Callback PicPay sem referenceId.',['status'=>400]); }
+        $orders = get_posts(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','numberposts'=>1,'fields'=>'ids','meta_key'=>'_wpie_picpay_reference','meta_value'=>$reference]);
+        if (!$orders) { return new WP_Error('wpie_picpay_order_missing','Pedido PicPay não encontrado.',['status'=>404]); }
+        $order_id = (int)$orders[0];
+        $user_id = absint(get_post_meta($order_id,'_wpie_picpay_user_id',true));
+        $profiles = get_user_meta($user_id,'_wpie_receiver_profiles',true);
+        $profile = is_array($profiles) ? ($profiles['picpay'] ?? []) : [];
+        $seller_token = WPIE_Celcoin_ITP::decrypt((string)($profile['picpay_seller_token'] ?? ''));
+        $provided = (string)$request->get_header('x-seller-token');
+        if (!$seller_token || !$provided || !hash_equals($seller_token,$provided)) {
+            return new WP_Error('wpie_picpay_invalid_callback_token','Token de callback PicPay inválido.',['status'=>401]);
+        }
+        $status = WPIE_Extra_Gateways::picpay_status($order_id);
+        if (is_wp_error($status)) { return new WP_Error('wpie_picpay_status_failed','Não foi possível consultar o status diretamente no PicPay.',['status'=>502]); }
+        if ((string)($status['referenceId'] ?? '') !== $reference || ($status['status'] ?? '') !== 'paid' ||
+            (int)round(((float)($status['summary']['paid'] ?? 0))*100) !== (int)get_post_meta($order_id,'_wpie_total_cents',true)) {
+            return new WP_Error('wpie_picpay_not_paid','O PicPay ainda não confirmou pagamento integral para este pedido.',['status'=>409]);
+        }
+        update_post_meta($order_id,'_wpie_picpay_authorization_id',sanitize_text_field((string)($body['authorizationId'] ?? $status['authorizationId'] ?? '')));
+        if (get_post_meta($order_id,'_wpie_order_status',true) !== 'pending') {
+            update_post_meta($order_id,'_wpie_late_payment_id','picpay:'.$reference);
+            update_post_meta($order_id,'_wpie_order_status','paid_after_expiry_review');
+            return new WP_Error('wpie_picpay_late_payment','Pagamento recebido após expiração; encaminhado para revisão.',['status'=>409]);
+        }
+        $this->mark_order_paid($order_id,'picpay:'.$reference);
+        return rest_ensure_response(['received'=>true,'paid'=>get_post_meta($order_id,'_wpie_order_status',true)==='paid']);
+    }
+
+    public function infinitepay_webhook(WP_REST_Request $request) {
+        $body = $request->get_json_params();
+        if (!is_array($body)) { return new WP_Error('wpie_infinitepay_payload','Webhook InfinitePay inválido.',['status'=>400]); }
+        $order_nsu = sanitize_text_field((string)($body['order_nsu'] ?? ''));
+        if (!preg_match('/^WPIE-(\\d+)$/',$order_nsu,$match)) { return new WP_Error('wpie_infinitepay_order','Referência InfinitePay inválida.',['status'=>400]); }
+        $order_id = absint($match[1]);
+        if (get_post_meta($order_id,'_wpie_payment_provider',true)!=='infinitepay') { return new WP_Error('wpie_infinitepay_provider','Pedido não pertence à InfinitePay.',['status'=>404]); }
+        $verified = WPIE_Extra_Gateways::verify_infinitepay($order_id,$body);
+        if (is_wp_error($verified)) { return new WP_Error('wpie_infinitepay_unverified','A notificação não foi confirmada pela API payment_check da InfinitePay.',['status'=>409]); }
+        if (get_post_meta($order_id,'_wpie_order_status',true)!=='pending') {
+            update_post_meta($order_id,'_wpie_late_payment_id','infinitepay:'.sanitize_text_field((string)$body['transaction_nsu']));
+            update_post_meta($order_id,'_wpie_order_status','paid_after_expiry_review');
+            return rest_ensure_response(['received'=>true,'review_required'=>true]);
+        }
+        $this->mark_order_paid($order_id,'infinitepay:'.sanitize_text_field((string)$body['transaction_nsu']));
+        return rest_ensure_response(['received'=>true,'paid'=>get_post_meta($order_id,'_wpie_order_status',true)==='paid']);
+    }
+
+    public function stone_webhook(WP_REST_Request $request) {
+        $body = $request->get_json_params();
+        $stone_id = sanitize_text_field((string)($body['data']['id'] ?? $body['id'] ?? $body['order']['id'] ?? ''));
+        if (!$stone_id) { return new WP_Error('wpie_stone_webhook_invalid','Webhook Stone sem ID de pedido.',['status'=>400]); }
+        $orders = get_posts(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','numberposts'=>1,'fields'=>'ids','meta_key'=>'_wpie_stone_order_id','meta_value'=>$stone_id]);
+        if (!$orders) { return new WP_Error('wpie_stone_order_missing','Pedido Stone não encontrado.',['status'=>404]); }
+        $order_id = (int)$orders[0];
+        wp_schedule_single_event(time()+1,'wpie_stone_poll_order',[$order_id]);
+        return rest_ensure_response(['received'=>true,'queued'=>true]);
+    }
+
+    public function poll_stone_order($order_id): void {
+        $order_id = absint($order_id);
+        if (!$order_id || get_post_meta($order_id,'_wpie_payment_provider',true)!=='stone') { return; }
+        if (get_post_meta($order_id,'_wpie_order_status',true)!=='pending') { return; }
+        $detail = WPIE_Extra_Gateways::stone_status($order_id);
+        if (is_wp_error($detail)) {
+            $attempts=(int)get_post_meta($order_id,'_wpie_stone_poll_attempts',true)+1;
+            update_post_meta($order_id,'_wpie_stone_poll_attempts',$attempts);
+            if ($attempts<100 && (int)get_post_meta($order_id,'_wpie_expires_at',true)>time()) { wp_schedule_single_event(time()+15,'wpie_stone_poll_order',[$order_id]); }
+            return;
+        }
+        $expected = (int)get_post_meta($order_id,'_wpie_total_cents',true);
+        $code = (string)($detail['code'] ?? '');
+        $status = strtolower((string)($detail['status'] ?? ''));
+        $charges = is_array($detail['charges'] ?? null) ? $detail['charges'] : [];
+        $paid_cents = 0; $paid = $status === 'paid';
+        foreach ($charges as $charge) {
+            if (!is_array($charge)) { continue; }
+            $charge_status = strtolower((string)($charge['status'] ?? ''));
+            if ($charge_status === 'paid') { $paid = true; }
+            $paid_cents += absint($charge['amount'] ?? 0);
+        }
+        if ($code !== (string)get_post_meta($order_id,'_wpie_stone_order_code',true)) {
+            update_post_meta($order_id,'_wpie_stone_reconciliation_error','order_code_mismatch');
+            return;
+        }
+        if ($paid) {
+            if ($paid_cents !== $expected) {
+                update_post_meta($order_id,'_wpie_stone_reconciliation_error','amount_mismatch');
+                return;
+            }
+            if ((int)get_post_meta($order_id,'_wpie_expires_at',true)<time()) {
+                update_post_meta($order_id,'_wpie_order_status','paid_after_expiry_review');
+                update_post_meta($order_id,'_wpie_late_payment_id','stone:'.$stone_id);
+                return;
+            }
+            $this->mark_order_paid($order_id,'stone:'.$stone_id);
+            return;
+        }
+        if ((int)get_post_meta($order_id,'_wpie_expires_at',true)>time()) {
+            wp_schedule_single_event(time()+15,'wpie_stone_poll_order',[$order_id]);
+        }
     }
 
     public function celcoin_itp_callback(WP_REST_Request $request) {
