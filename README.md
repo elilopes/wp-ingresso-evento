@@ -1,90 +1,115 @@
 # WP Ingresso Eventos
 
-Plugin WordPress para gerenciamento de eventos, venda de ingressos e mesas, cobrança de taxa de serviço e check-in por QR Code.
+Plugin WordPress para gestão de eventos, venda de ingressos e mesas, gateways de pagamento, taxa de serviço e check-in por QR Code.
 
-## Compra e modalidades
-O organizador configura cada evento para vender **somente ingressos**, **somente mesas** ou **ambos**. Cada setor é cadastrado no editor do evento em uma linha:
-`identificador | nome | ingresso/mesa | preço em reais | quantidade`
+## Eventos, ingressos e pedidos
 
-Setores sugeridos: Popular, Pista, VIP, Elite, Front-stage, Camarote avulso e Camarote grupo. A quantidade 0 representa estoque ilimitado. O visitante seleciona quantidades nos controles − / +; o carrinho apresenta preço unitário com taxa de serviço e total antes de ir ao checkout.
+- O organizador configura cada evento para vender ingressos, mesas ou ambos.
+- Setores configuráveis: Popular, Pista, VIP, Elite, Front-stage, Camarote avulso e Camarote grupo.
+- Descontos fixos ou percentuais com limite promocional e reserva atômica.
+- Pedidos reservam estoque; reservas pendentes expiram e liberam estoque.
+- Cada ingresso recebe serial, token de validação e QR Code individual.
+- Check-in valida o token no servidor e bloqueia reutilização.
+- Área do usuário com Meus dados, Meus eventos, Meus ingressos e Recebimentos.
 
-## Recebimentos do organizador e sistemas de pagamento
-Na área **Recebimentos** (menu da área do usuário), o organizador pode cadastrar/identificar suas contas recebedoras e escolher uma conta padrão para todos os eventos ou definir provedor e identificador de conta por evento. O Mercado Pago pode ser conectado por OAuth usando as credenciais da plataforma; a autorização retorna diretamente do provedor e grava os tokens criptografados no perfil do organizador (ou no evento, quando a conexão é específica). Os campos de ID/recipient ID identificam contas, mas não substituem o onboarding, a autorização OAuth ou a aprovação KYC do provedor.
+## Configuração de gateways
 
-Na área **Meus dados**, o organizador também mantém as configurações legadas de recebimento para compatibilidade. As opções de conta por evento aparecem em **Meus eventos** e na nova aba **Recebimentos**.
+O administrador acessa **Eventos → Gateways e recebimentos** para cadastrar credenciais da plataforma, registrar aprovação comercial, marcar homologação técnica, habilitar provedores e definir a taxa de serviço. Credenciais são criptografadas no servidor com AES-256-GCM e não são exibidas novamente.
 
-Na administração, abra **Eventos → Gateways e recebimentos** para configurar Client ID, Client Secret, API Key, segredo de webhook, ID da conta principal, ambiente sandbox/produção, aprovação comercial, homologação técnica, habilitação do gateway e taxa de serviço. Segredos são criptografados no servidor com AES-256-GCM e não são exibidos novamente. O administrador deve marcar a aprovação comercial e a homologação técnica e habilitar explicitamente o gateway; somente provedores com adaptador de checkout presente podem ser habilitados.
+O organizador acessa **Recebimentos** para cadastrar credenciais/contas próprias, definir uma conta padrão para todos os eventos ou sobrescrever credenciais por evento. A integração só aparece no checkout quando o administrador habilita o provedor e o organizador fornece os dados exigidos. A habilitação administrativa não substitui onboarding, KYC, contrato, certificação ou homologação do provedor.
 
-O estado atual dos adaptadores é deliberadamente restritivo: Mercado Pago possui checkout Marketplace implementado; Asaas, PagBank e Pagar.me podem ter seus dados de credenciamento registrados no painel, mas permanecem indisponíveis no checkout até que cobrança, split, webhooks, idempotência, validação de pagamento, estornos e conciliação sejam implementados e homologados. Não selecione esses provedores como se já recebessem pagamentos.
+### Mercado Pago
 
-Na área **Meus dados**, o organizador pode configurar o recebimento para:
-- **Todos os eventos:** usar uma única conta/credencial Mercado Pago como padrão.
-- **Cada evento:** abrir **Meus eventos** e configurar a conta recebedora separadamente para cada evento, ou herdar a configuração geral.
+- Checkout Pro Marketplace com OAuth do organizador.
+- Validação de pagamento consultando a API, com pedido, status, valor, moeda e conta recebedora.
+- Split Marketplace 1:1 pela configuração Marketplace da conta.
+- Tokens OAuth e credenciais são armazenados criptografados.
+- A disponibilidade de Pix, cartão e demais meios depende da habilitação da conta Mercado Pago.
 
-O Mercado Pago pode ser conectado por **OAuth** (recomendado para Marketplace) ou configurado com um **Access Token privado** da API. O campo de ID identifica a conta recebedora e ajuda a validar o destinatário; o ID sozinho não autentica nem permite receber pagamentos. Não cole códigos OAuth temporários, senha da conta ou Public Key no campo de Access Token. O token privado é criptografado no servidor com AES-256-GCM e nunca é exibido novamente.
+### PicPay Empresas / carteira PicPay
 
-Para OAuth, cadastre o Client ID e Client Secret do aplicativo Mercado Pago em **Eventos → Gateways e recebimentos** e cadastre o redirect URI `https://SEU-DOMINIO/wp-admin/admin-post.php?action=wpie_admin_mp_callback` no aplicativo Mercado Pago. Como compatibilidade, `WPIE_MP_CLIENT_ID` e `WPIE_MP_CLIENT_SECRET` definidos no `wp-config.php` têm precedência. A renovação de tokens OAuth é feita pelo servidor usando as credenciais da plataforma. O modo Access Token manual só deve ser usado com credencial de vendedor vinculada à aplicação Marketplace e autorizada a operar o split; um token de API comum de outra aplicação não garante o repasse da taxa da plataforma.
+- Integração com API E-commerce V2 oficial: OAuth client_credentials, criação do pedido em POST /ecommerce/v2/payments, redirecionamento para paymentUrl, callback autenticado pelo x-seller-token e consulta independente em GET /payments/{referenceId}/status.
+- O callback não libera ingresso sozinho: o servidor consulta o status no PicPay e valida referência, estado pago e valor integral.
+- O organizador cadastra Client ID, Client Secret e x-seller-token na aba Recebimentos; pode cadastrar credenciais diferentes por evento.
+- A API pública V2 documenta ambiente de produção, sem sandbox de integração. Testes devem seguir o procedimento do PicPay, com compras controladas e estorno.
+- Este adaptador não implementa split PicPay. O valor total vai para a conta do comerciante; a taxa da plataforma fica registrada como valor a receber e precisa ser conciliada separadamente.
 
-**Gateway efetivamente integrado nesta versão: Mercado Pago Checkout Pro Marketplace 1:1.** O checkout do Mercado Pago pode exibir PIX, cartões e outros meios habilitados para a conta e para a transação, conforme disponibilidade do próprio Mercado Pago. Isso não significa que outros gateways estejam integrados. Stripe Connect, Pagar.me, Asaas, PagBank, PicPay e outros provedores ainda precisam de adaptadores próprios, credenciais, webhooks, regras de split e homologação; não devem ser selecionados como se já estivessem operacionais.
+### InfinitePay
 
-Exemplo de configuração das credenciais da aplicação no `wp-config.php` (use credenciais de teste durante homologação):
+- Checkout Integrado oficial: cria link em POST https://api.checkout.infinitepay.io/links, redireciona o comprador e recebe eventos por webhook.
+- Cada webhook é validado com POST /payment_check; a notificação sem assinatura nunca é considerada prova suficiente.
+- O organizador cadastra InfiniteTag (handle) ou API Key. A API Key fica somente no servidor.
+- Aceita Pix e cartão conforme a configuração da conta InfinitePay. O checkout exige valor mínimo de R$ 1,00.
+- Não há sandbox: a documentação orienta teste com pagamento real de baixo valor e estorno manual pelo App/Conta Web.
+- A API Checkout Integrado não oferece split, subcontas, cancelamento ou estorno por API. O valor é creditado na conta vinculada à handle/API Key; a taxa da plataforma não é retida automaticamente.
 
-```php
-define('WPIE_MP_CLIENT_ID', 'SEU_CLIENT_ID');
-define('WPIE_MP_CLIENT_SECRET', 'SEU_CLIENT_SECRET');
-```
+### Stone / Pagar.me v5
 
-O comprador paga o preço-base mais a taxa de serviço. A preferência envia `marketplace_fee` para o split, de acordo com as regras e habilitação Marketplace do Mercado Pago. O organizador precisa autorizar a plataforma e cumprir os requisitos da conta vendedora. Não coloque credenciais no JavaScript, páginas públicas ou repositório.
+- Integração Pix pela API Stone v5: criação de pedido POST /core/v5/orders, geração de QR Code dinâmico, consulta do pedido na API e emissão do ingresso somente após confirmação do estado pago e validação de referência/valor.
+- O organizador cadastra a Secret Key da própria conta; credenciais sk_test_ usam o endpoint de testes https://sdx.api.stone.com.br/core/v5, e chaves de produção usam https://api.stone.com.br/core/v5.
+- O webhook apenas aciona a consulta autenticada à API Stone; não é aceito como confirmação isolada.
+- Esta implementação cobre Pix. Não habilita ainda cartão, Google Pay ou Apple Pay; esses meios exigem tokenização de pagamento e configuração de comerciante/certificados específicos.
+- Split Stone/Pagar.me depende do modelo PSP/marketplace, cadastro de recebedores e regras de divisão do contrato. O adaptador atual não executa split; a taxa fica contabilizada como valor a receber.
 
-## Códigos de desconto
-Na aba **Meus eventos**, o organizador pode cadastrar códigos exclusivos por evento, escolhendo desconto percentual ou valor fixo por unidade, quantidade máxima de ingressos/mesas contemplados e se o código vale para ingressos, mesas ou ambos. A quantidade promocional é controlada no banco com reserva atômica: unidades ficam reservadas durante o checkout, são contabilizadas após a confirmação do pagamento e retornam à disponibilidade quando o pedido expira ou falha. Se o limite do código for menor que a quantidade comprada, somente as unidades promocionais recebem desconto; as demais são cobradas pelo preço normal. O comprador informa o código no formulário de compra. O servidor valida o código e recalcula os valores antes de criar o checkout; não confie em valores enviados pelo navegador.
+### Ton, Samsung Pay, Google Pay e Apple Pay
 
-- Pedidos pendentes reservam estoque de forma atômica no banco de dados.
-- Reservas expiram após 30 minutos e são liberadas por tarefa agendada.
-- Webhook consulta o pagamento diretamente na API Mercado Pago e valida status aprovado, pedido, valor, moeda e conta recebedora.
-- A confirmação é idempotente e emite um ingresso por unidade comprada.
-- Cada ingresso tem número de série, token individual criptografado em repouso e QR Code renderizado com `endroid/qr-code`.
-- O check-in altera o estado do ingresso atomicamente para impedir reutilização.
+- **Ton:** não foi ativada integração porque não há API pública oficial de checkout online com webhooks e consulta de liquidação confirmada para este produto. Ton não é a mesma API que Stone/Pagar.me. Não usamos automação de links nem endpoints não documentados.
+- **Google Pay e Apple Pay:** a Stone/Pagar.me documenta esses meios na API v5, mas sua implementação exige tokenização no navegador, merchant ID e, no Apple Pay, certificados e validação de domínio. Ainda não estão expostos no checkout deste plugin.
+- **Samsung Pay:** não foi habilitado porque não há integração oficial validada no adaptador atual.
+
+### Outros gateways configuráveis no painel
+
+Asaas, PagBank e Pagar.me legado continuam apenas como registros de credenciamento no painel; não são apresentados no checkout como métodos funcionais. Não se deve marcar esses provedores como homologados antes de existir adaptador de cobrança, webhook, validação, estorno, conciliação e split quando aplicável.
+
+## Taxa de serviço e distribuição financeira
+
+O comprador visualiza o preço do ingresso/mesa acrescido da taxa configurada. A taxa fica registrada separadamente por pedido e provedor.
+
+- Mercado Pago Marketplace: split automático 1:1 conforme contrato e autorização Marketplace.
+- PicPay, InfinitePay, Stone Pix e Celcoin ITP: o adaptador atual não executa split automático. O pagamento é direcionado ao recebedor configurado; a taxa da plataforma fica registrada como valor a receber para conciliação/repasse.
+- InfinitePay informa expressamente que seu Checkout Integrado não oferece split ou subcontas.
+- A existência de um campo de recipient ID ou conta principal no painel não cria capacidade de split. Essa capacidade depende de produto contratado e API específica do provedor.
+
+## Pix manual
+
+O organizador pode cadastrar chave Pix, nome do titular e cidade. O plugin monta BR Code estático, QR Code e código copia-e-cola. O pedido só é confirmado após o organizador conferir o crédito no banco e confirmar manualmente. O sistema não consulta o banco e não confirma liquidação automaticamente; a taxa da plataforma não é retida automaticamente nesse fluxo.
+
+## Open Finance — Celcoin ITP
+
+O plugin contém adaptador para iniciação de pagamento via Celcoin ITP: autenticação da aplicação, iniciação Pix, redirecionamento ao banco, callback correlacionado, webhook HMAC, consulta de status e emissão do ingresso após liquidação ACSC. Rejeições RJCT liberam reservas. A habilitação exige credenciais, contrato, Brand ID, callback/webhook registrados e homologação/certificação reais.
+
+A API ITP inicia o pagamento para um único recebedor. O adaptador não realiza split; a taxa da plataforma é registrada para conciliação posterior. Não marque homologação de split sem contratar e validar um produto de divisão/liquidação separado.
 
 ## Instalação
-1. Copie a pasta para `wp-content/plugins/wp-ingresso-evento`.
-2. Execute `composer install --no-dev --optimize-autoloader` dentro da pasta do plugin para instalar a biblioteca QR.
+
+1. Copie a pasta para wp-content/plugins/wp-ingresso-evento.
+2. Execute composer install --no-dev --optimize-autoloader dentro da pasta do plugin.
 3. Ative/atualize o plugin no WordPress.
-4. Configure as credenciais do Mercado Pago no `wp-config.php`.
-5. No perfil do organizador, conecte a conta Mercado Pago.
-6. Configure setores e modalidade no editor do evento.
+4. Cadastre as credenciais da plataforma no painel administrativo.
+5. Cada organizador cadastra suas próprias credenciais na aba Recebimentos e escolhe a conta padrão ou por evento.
+6. Conclua testes de homologação com contas do provedor antes de habilitar vendas em produção.
 
 Shortcodes:
-- `[wpie_eventos]`
-- `[wpie_cadastro_evento]`
-- `[wpie_area_usuario]`
-- `[wpie_checkin]` (restrito a usuários operacionais autenticados)
+- [wpie_eventos]
+- [wpie_cadastro_evento]
+- [wpie_area_usuario]
+- [wpie_checkin]
 
-## Limitações antes de produção
-A integração efetiva de split depende da aprovação/configuração da aplicação Marketplace no Mercado Pago e de contas autorizadas. A leitura por câmera usa a API nativa `BarcodeDetector`; navegadores sem suporte exibem validação manual, então homologar em Android e iOS antes da operação. O fluxo ainda precisa de testes ponta a ponta em contas de teste do Mercado Pago, revisão de segurança, política de reembolso, conciliação e teste de carga. Não use credenciais reais até concluir essa homologação.
+## Segurança e homologação
 
+- Segredos não são enviados ao navegador.
+- Webhooks PicPay e Celcoin têm autenticação; InfinitePay e Stone são confirmados por consulta servidor-a-servidor à API oficial.
+- Referência do pedido, valor e estado de pagamento são validados antes da emissão.
+- Callbacks duplicados são tratados de forma idempotente.
+- Pagamentos que cheguem após expiração são encaminhados para revisão e não emitem ingresso automaticamente.
+- PicPay e InfinitePay não oferecem sandbox público para esta integração; não faça testes reais sem autorização e procedimento do provedor.
+- A integração em código não comprova credenciamento, aprovação comercial, certificação, split ou homologação real. Antes da operação, valide credenciais, webhooks, estornos, conciliação, política de reembolso, LGPD e testes ponta a ponta com cada provedor.
 
-## Pagamentos sem API e Open Finance
+## Documentação oficial utilizada
 
-O checkout oferece **Pix direto ao organizador** quando ele cadastra chave Pix, nome do titular e cidade na aba **Recebimentos**. O plugin monta o payload Pix estático (BR Code), QR Code e código copia-e-cola sem exigir chave API/OAuth do administrador do site. O pedido permanece aguardando conferência; o organizador deve verificar o crédito no aplicativo bancário e confirmar manualmente na aba Recebimentos para que os ingressos sejam emitidos. Pedidos Pix manuais expiram pelo processo de reservas. **Limitação financeira:** como o dinheiro entra diretamente na conta do organizador, o plugin não consegue reter automaticamente a taxa da plataforma nem executar split; o organizador deve acertar essa taxa separadamente. O botão de confirmação não consulta o banco e não comprova o crédito: é uma ação manual do organizador.
-
-A opção **Open Finance** foi adicionada à interface e ao painel administrativo para registrar o parceiro iniciador (ITP), identificador comercial, endpoint, aprovação comercial e homologação/certificação. Ela permanece desabilitada no checkout: iniciar pagamentos via Open Finance exige integração com uma instituição iniciadora participante/autorizada pelo Banco Central, certificados, assinatura de mensagens, fluxo de consentimento do pagador, criação e consulta de iniciação, confirmação e tratamento de status. Preencher os dados do parceiro, por si só, não habilita pagamentos.
-
-## Open Finance via Celcoin ITP
-
-O plugin inclui um adaptador para a jornada ITP com redirecionamento da Celcoin:
-
-- autenticação da aplicação via client credentials;
-- criação da iniciação Pix e redirecionamento para a instituição financeira do pagador;
-- callback do consentimento com correlação por `state`;
-- webhook HMAC-SHA256 (`x-celcoin-signature`) e deduplicação por `x-celcoin-event-id`;
-- consulta de status e emissão do ingresso somente após `payment.status=ACSC` e validação do valor/moeda;
-- rejeição `RJCT` libera reservas de estoque e desconto;
-- credenciais da plataforma criptografadas no servidor;
-- CPF do pagador e dados de conta/PIX do recebedor coletados para a jornada.
-
-Configuração: em **Eventos → Gateways e recebimentos → Open Finance**, cadastre Client ID, Client Secret, Brand ID e segredo HMAC; selecione o ambiente; conclua o contrato; registre no onboarding Celcoin as URLs de callback e webhook exibidas pelo painel; marque a URL de retorno registrada e habilite a integração. Em produção, marque a homologação/certificação somente após a aprovação real do parceiro. Os organizadores devem preencher os dados da conta recebedora Celcoin na aba **Recebimentos**.
-
-**Limite de distribuição financeira:** a jornada ITP documentada pela Celcoin inicia o pagamento para um único recebedor. O plugin registra o valor da taxa da plataforma e o valor do organizador no pedido, mas esse adaptador não faz split nem retém automaticamente a taxa. O total é direcionado ao recebedor configurado, e a taxa fica contabilizada como valor a receber da plataforma. Para split automático, é necessário contratar e integrar um produto específico de split/liquidação compatível, com endpoints e homologação próprios. Não marque homologação de split com base apenas na API ITP.
-
-**Importante:** credenciais e contrato de produção são fornecidos pela Celcoin após onboarding. A integração no código não equivale a credenciamento comercial, certificação, homologação de produção ou teste de liquidação real. O checkout permanece indisponível até os requisitos administrativos e os dados do recebedor serem preenchidos.
+- [PicPay E-commerce API V2](https://developers-business.picpay.com/wallet/swagger/ecommerce.json)
+- [InfinitePay Checkout Integrado](https://www.infinitepay.io/checkout-documentacao)
+- [Stone Dev Center — Pix](https://devcenter.stone.com.br/stone-v5-pix)
+- [Stone Dev Center — Split](https://devcenter.stone.com.br/stone-v5-split-pagamentos)
+- [Stone Dev Center — Google Pay](https://devcenter.stone.com.br/stone-v5-google-pay)
+- [Stone Dev Center — Apple Pay](https://devcenter.stone.com.br/stone-v5-apple-pay)
