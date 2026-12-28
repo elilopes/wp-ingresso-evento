@@ -183,7 +183,9 @@ final class WPIE_Gateway_Admin {
             $fields = ['account_id' => 'ID da conta recebedora', 'recipient_id' => 'ID do recebedor / wallet ID / recipient ID', 'account_email' => 'E-mail da conta (identificação)', 'pix_key' => 'Chave Pix para recebimento manual', 'pix_name' => 'Nome do titular da chave Pix', 'pix_city' => 'Cidade do recebedor'];
             if ($key === 'celcoin_itp') { $fields = ['itp_cpf_cnpj'=>'CPF/CNPJ do recebedor', 'itp_name'=>'Nome do titular da conta', 'itp_pix_key'=>'Chave Pix do recebedor', 'itp_account_type'=>'Tipo de conta (CACC/SVGS/TRAN)', 'itp_ispb'=>'ISPB (8 dígitos)', 'itp_issuer'=>'Agência', 'itp_account_number'=>'Número da conta com dígito']; }
             foreach ($fields as $field => $label) {
-                $html .= '<p><label>' . esc_html($label) . '<br><input class="regular-text" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="' . esc_attr((string)($profile[$field] ?? '')) . '"></label></p>';
+                $field_value = (string)($profile[$field] ?? '');
+                if ($key === 'celcoin_itp' && strpos($field, 'itp_') === 0 && $field_value !== '') { $field_value = WPIE_Celcoin_ITP::decrypt($field_value); }
+                $html .= '<p><label>' . esc_html($label) . '<br><input class="regular-text" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="' . esc_attr($field_value) . '"></label></p>';
             }
             $html .= '</fieldset>';
         }
@@ -254,13 +256,13 @@ final class WPIE_Gateway_Admin {
                     'pix_key' => sanitize_text_field($row['pix_key'] ?? ''),
                     'pix_name' => sanitize_text_field($row['pix_name'] ?? ''),
                     'pix_city' => sanitize_text_field($row['pix_city'] ?? ''),
-                    'itp_cpf_cnpj' => preg_replace('/\\D+/', '', (string)($row['itp_cpf_cnpj'] ?? '')),
-                    'itp_name' => sanitize_text_field($row['itp_name'] ?? ''),
-                    'itp_pix_key' => sanitize_text_field($row['itp_pix_key'] ?? ''),
-                    'itp_account_type' => in_array(($row['itp_account_type'] ?? ''), ['CACC','SVGS','TRAN'], true) ? $row['itp_account_type'] : '',
-                    'itp_ispb' => preg_replace('/\\D+/', '', (string)($row['itp_ispb'] ?? '')),
-                    'itp_issuer' => preg_replace('/\\D+/', '', (string)($row['itp_issuer'] ?? '')),
-                    'itp_account_number' => sanitize_text_field($row['itp_account_number'] ?? ''),
+                    'itp_cpf_cnpj' => WPIE_Celcoin_ITP::encrypt(preg_replace('/\\D+/', '', (string)($row['itp_cpf_cnpj'] ?? ''))),
+                    'itp_name' => WPIE_Celcoin_ITP::encrypt(sanitize_text_field($row['itp_name'] ?? '')),
+                    'itp_pix_key' => WPIE_Celcoin_ITP::encrypt(sanitize_text_field($row['itp_pix_key'] ?? '')),
+                    'itp_account_type' => WPIE_Celcoin_ITP::encrypt(in_array(($row['itp_account_type'] ?? ''), ['CACC','SVGS','TRAN'], true) ? $row['itp_account_type'] : ''),
+                    'itp_ispb' => WPIE_Celcoin_ITP::encrypt(preg_replace('/\\D+/', '', (string)($row['itp_ispb'] ?? ''))),
+                    'itp_issuer' => WPIE_Celcoin_ITP::encrypt(preg_replace('/\\D+/', '', (string)($row['itp_issuer'] ?? ''))),
+                    'itp_account_number' => WPIE_Celcoin_ITP::encrypt(sanitize_text_field($row['itp_account_number'] ?? '')),
                 ];
             }
             update_user_meta($user_id, '_wpie_receiver_profiles', $clean);
