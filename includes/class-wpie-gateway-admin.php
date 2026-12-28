@@ -93,6 +93,11 @@ final class WPIE_Gateway_Admin {
             echo '<p><label><input type="checkbox" disabled ' . checked($ready && $adapter, true, false) . '> Disponível no checkout (controle automático; não pode ser forçado manualmente)</label></p>';
         }
         echo '<p class="description">' . esc_html__('A aprovação comercial não substitui a homologação técnica. Asaas, PagBank e Pagar.me legado continuam indisponíveis. PicPay, InfinitePay e Stone exigem credenciais próprias do organizador e confirmação real por API; a habilitação administrativa não substitui homologação do contrato. Ton permanece indisponível por falta de API pública de checkout documentada.', 'wp-ingresso-evento') . '</p>';
+        echo '<hr><h2>' . esc_html__('URLs de notificação dos gateways', 'wp-ingresso-evento') . '</h2>';
+        echo '<p>PicPay: o plugin envia o callbackUrl em cada criação de pagamento; o organizador precisa cadastrar o x-seller-token fornecido pelo PicPay na aba Recebimentos.</p>';
+        echo '<p>InfinitePay: a webhook_url é enviada automaticamente em cada link de checkout; não é necessário cadastrar uma URL fixa no painel da InfinitePay.</p>';
+        echo '<p>Stone/Pagar.me v5: cadastre no painel/API da conta recebedora o webhook HTTPS abaixo. A notificação só agenda uma consulta autenticada à API, nunca confirma o pagamento diretamente.</p>';
+        echo '<p><strong>Webhook Stone:</strong> <code>' . esc_html(rest_url('wpie/v1/stone-webhook')) . '</code></p>';
         submit_button(__('Salvar configurações de gateways', 'wp-ingresso-evento'));
         echo '</form><hr><h2>' . esc_html__('Open Finance — iniciação de pagamentos', 'wp-ingresso-evento') . '</h2>';
         echo '<p>' . esc_html__('Parceiro implementado: Celcoin — Open Finance as a Service / Pagamento Instantâneo ITP com redirecionamento. O checkout só é liberado após credenciais, contrato, brandId, URL de retorno registrada e segredo de webhook.', 'wp-ingresso-evento') . '</p>';
