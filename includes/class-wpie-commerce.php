@@ -899,6 +899,8 @@ final class WPIE_Commerce {
             if ($attempts<12) { wp_schedule_single_event(time()+5,'wpie_celcoin_poll_order',[$order_id]); }
             return;
         }
+        $order_status = (string)get_post_meta($order_id, '_wpie_order_status', true);
+        if (!in_array($order_status, ['pending','expired'], true)) { return; }
         $payment = is_array($detail['payment'] ?? null) ? $detail['payment'] : [];
         $status = strtoupper((string)($payment['status'] ?? ''));
         $expected = (int)get_post_meta($order_id, '_wpie_total_cents', true);
@@ -907,11 +909,14 @@ final class WPIE_Commerce {
             if ($actual !== $expected || (string)($payment['currency'] ?? 'BRL') !== 'BRL') { update_post_meta($order_id,'_wpie_celcoin_reconciliation_error','amount_or_currency_mismatch'); return; }
             $ref=sanitize_text_field((string)($payment['endToEndId'] ?? $payment['paymentId'] ?? $itp_id));
             if ($order_status === 'expired') {
-                update_post_meta($order_id, '_wpie_late_payment_id', 'celcoin:' . $ref);
-                update_post_meta($order_id, '_wpie_order_status', 'paid_after_expiry_review');
-                update_post_meta($order_id, '_wpie_celcoin_payment_status', 'ACSC');
-                update_post_meta($order_id, '_wpie_celcoin_settled_at', current_time('mysql',true));
-                wp_mail(get_option('admin_email'), __('Pagamento Open Finance após expiração - WP Ingresso Eventos', 'wp-ingresso-evento'), sprintf(__('O pedido %1$d recebeu liquidação Celcoin (%2$s) depois de a reserva expirar. Nenhum ingresso foi emitido; verifique a transação e providencie reembolso ou solução manual.', 'wp-ingresso-evento'), $order_id, $ref));
+                global $wpdb;
+                $late_claimed = $wpdb->update($wpdb->postmeta, ['meta_value'=>'paid_after_expiry_review'], ['post_id'=>$order_id,'meta_key'=>'_wpie_order_status','meta_value'=>'expired'], ['%s'], ['%d','%s','%s']);
+                if ($late_claimed === 1) {
+                    update_post_meta($order_id, '_wpie_late_payment_id', 'celcoin:' . $ref);
+                    update_post_meta($order_id, '_wpie_celcoin_payment_status', 'ACSC');
+                    update_post_meta($order_id, '_wpie_celcoin_settled_at', current_time('mysql',true));
+                    wp_mail(get_option('admin_email'), __('Pagamento Open Finance após expiração - WP Ingresso Eventos', 'wp-ingresso-evento'), sprintf(__('O pedido %1$d recebeu liquidação Celcoin (%2$s) depois de a reserva expirar. Nenhum ingresso foi emitido; verifique a transação e providencie reembolso ou solução manual.', 'wp-ingresso-evento'), $order_id, $ref));
+                }
                 return;
             }
             $this->mark_order_paid($order_id,'celcoin:'.$ref);
