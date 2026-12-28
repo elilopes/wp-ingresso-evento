@@ -173,6 +173,7 @@ final class WPIE_Gateway_Admin {
             if (!$event || $event->post_type !== 'wpie_event' || (int)$event->post_author !== $user_id || !current_user_can('edit_post', $event_id)) { wp_die(esc_html__('Evento inválido.', 'wp-ingresso-evento'), 403); }
             $provider = sanitize_key(wp_unslash($_POST['event_provider'] ?? 'inherit'));
             if ($provider !== 'inherit' && !isset(self::PROVIDERS[$provider])) { $provider = 'inherit'; }
+            update_user_meta($user_id, '_wpie_payment_scope', 'per_event');
             update_post_meta($event_id, '_wpie_receiver_provider', $provider);
             $account_ref = sanitize_text_field(wp_unslash($_POST['event_account_ref'] ?? ''));
             if ($account_ref !== '') { update_post_meta($event_id, '_wpie_receiver_account_ref', $account_ref); }
@@ -210,7 +211,7 @@ final class WPIE_Gateway_Admin {
         $event_id = absint($_GET['event_id'] ?? 0);
         $nonce_action = 'wpie_organizer_mp_connect_' . $user_id . ($event_id ? '_' . $event_id : '');
         if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['_wpnonce'] ?? '')), $nonce_action)) { wp_die(esc_html__('Solicitação inválida.', 'wp-ingresso-evento'), 403); }
-        if ($event_id) { $event = get_post($event_id); if (!$event || $event->post_type !== 'wpie_event' || (int)$event->post_author !== $user_id) { wp_die(esc_html__('Evento inválido.', 'wp-ingresso-evento'), 403); } }
+        if ($event_id) { $event = get_post($event_id); if (!$event || $event->post_type !== 'wpie_event' || (int)$event->post_author !== $user_id) { wp_die(esc_html__('Evento inválido.', 'wp-ingresso-evento'), 403); } update_user_meta($user_id, '_wpie_payment_scope', 'per_event'); }
         $s = $this->settings()['mercadopago'] ?? [];
         $client_id = $this->decrypt((string)($s['client_id'] ?? ''));
         if (!$client_id) { wp_die(esc_html__('O administrador ainda não cadastrou o Client ID do Mercado Pago.', 'wp-ingresso-evento'), 409); }
