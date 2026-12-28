@@ -562,10 +562,22 @@ final class WPIE_Commerce {
 
     private function get_organizer_token(int $user_id, int $event_id = 0): string {
         $per_event = get_user_meta($user_id, '_wpie_payment_scope', true) === 'per_event';
-        if ($per_event) {
-            if (!$event_id || get_post_meta($event_id, '_wpie_payment_provider', true) !== 'mercadopago') { return ''; }
-            $event_token = $this->decrypt((string)get_post_meta($event_id, '_wpie_mp_access_token', true));
-            return $event_token;
+        if ($per_event && $event_id) {
+            $provider=(string)get_post_meta($event_id,'_wpie_payment_provider',true);
+            if ($provider==='mercadopago') {
+                $expires=(int)get_post_meta($event_id,'_wpie_mp_token_expires',true);
+                $event_token=$this->decrypt((string)get_post_meta($event_id,'_wpie_mp_access_token',true));
+                if ($event_token && (!$expires || $expires>time()+300)) { return $event_token; }
+                $refresh=$this->decrypt((string)get_post_meta($event_id,'_wpie_mp_refresh_token',true));
+                if (!$refresh) { return ''; }
+                $refreshed=$this->refresh_mp_token($refresh);
+                if (!$refreshed) { return ''; }
+                update_post_meta($event_id,'_wpie_mp_access_token',$this->encrypt($refreshed['access_token']));
+                if (!empty($refreshed['refresh_token'])) { update_post_meta($event_id,'_wpie_mp_refresh_token',$this->encrypt($refreshed['refresh_token'])); }
+                update_post_meta($event_id,'_wpie_mp_token_expires',time()+absint($refreshed['expires_in']??0));
+                return $refreshed['access_token'];
+            }
+            if ($provider!=='') { return ''; }
         }
         $auth_method = get_user_meta($user_id, '_wpie_mp_auth_method', true) ?: 'oauth';
         if ($auth_method === 'api_key') {
@@ -576,19 +588,25 @@ final class WPIE_Commerce {
         if ($token && $expires > time()+300) { return $token; }
         $refresh=$this->decrypt((string)get_user_meta($user_id,'_wpie_mp_refresh_token',true));
         if (!$refresh) { return ''; }
+        $refreshed=$this->refresh_mp_token($refresh);
+        if (!$refreshed) { return ''; }
+        update_user_meta($user_id,'_wpie_mp_access_token',$this->encrypt($refreshed['access_token']));
+        if (!empty($refreshed['refresh_token'])) { update_user_meta($user_id,'_wpie_mp_refresh_token',$this->encrypt($refreshed['refresh_token'])); }
+        update_user_meta($user_id,'_wpie_mp_token_expires',time()+absint($refreshed['expires_in']??0));
+        return $refreshed['access_token'];
+    }
+
+    private function refresh_mp_token(string $refresh_token): array {
         $client_id=defined('WPIE_MP_CLIENT_ID')?WPIE_MP_CLIENT_ID:'';
         $secret=defined('WPIE_MP_CLIENT_SECRET')?WPIE_MP_CLIENT_SECRET:'';
+        if (!$client_id || !$secret) { return []; }
         $response=wp_remote_post('https://api.mercadopago.com/oauth/token',[
             'timeout'=>25,'headers'=>['Content-Type'=>'application/json'],
-            'body'=>wp_json_encode(['client_id'=>$client_id,'client_secret'=>$secret,'grant_type'=>'refresh_token','refresh_token'=>$refresh])
+            'body'=>wp_json_encode(['client_id'=>$client_id,'client_secret'=>$secret,'grant_type'=>'refresh_token','refresh_token'=>$refresh_token])
         ]);
-        if (is_wp_error($response) || wp_remote_retrieve_response_code($response)>=300) { return ''; }
+        if (is_wp_error($response) || wp_remote_retrieve_response_code($response)>=300) { return []; }
         $data=json_decode(wp_remote_retrieve_body($response),true);
-        if (empty($data['access_token'])) { return ''; }
-        update_user_meta($user_id,'_wpie_mp_access_token',$this->encrypt($data['access_token']));
-        if (!empty($data['refresh_token'])) { update_user_meta($user_id,'_wpie_mp_refresh_token',$this->encrypt($data['refresh_token'])); }
-        update_user_meta($user_id,'_wpie_mp_token_expires',time()+absint($data['expires_in']??0));
-        return $data['access_token'];
+        return is_array($data)&&!empty($data['access_token'])?$data:[];
     }
 
     public function save_payment_settings(): void {
@@ -766,7 +784,7 @@ final class WPIE_Commerce {
             echo '<h2>'.esc_html($tabs[$tab]).'</h2><p>'.esc_html($user->display_name).' — '.esc_html($user->user_email).'</p><p><a href="'.esc_url(get_edit_user_link($user->ID)).'">'.esc_html__('Editar perfil','wp-ingresso-evento').'</a></p>';
             $scope=get_user_meta($user->ID,'_wpie_payment_scope',true)?:'all_events';
             $auth_method=get_user_meta($user->ID,'_wpie_mp_auth_method',true)?:'oauth';
-            $connected=(bool)get_user_meta($user->ID,'_wpie_mp_access_token',true);
+            $connected=(bool)(get_user_meta($user->ID,'_wpie_mp_access_token',true)||get_user_meta($user->ID,'_wpie_mp_api_token',true));
             if (isset($_GET['wpie_payment_saved'])) { echo '<p class="wpie-notice">'.esc_html__('Configurações de recebimento salvas.','wp-ingresso-evento').'</p>'; }
             echo '<h3>'.esc_html__('Recebimentos e sistemas de pagamento','wp-ingresso-evento').'</h3>';
             echo '<p>'.esc_html__('Atualmente, o gateway integrado para repasse ao organizador é o Mercado Pago. A conta pode ser conectada por OAuth ou configurada com Access Token (credencial privada de API).','wp-ingresso-evento').'</p>';
