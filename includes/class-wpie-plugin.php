@@ -19,7 +19,7 @@ final class WPIE_Plugin {
         add_action('admin_post_nopriv_wpie_submit_event', [$this, 'handle_event_submission']);
         add_filter('the_content', [$this, 'append_event_details']);
     }
-    public static function activate(): void { self::instance()->register_post_types(); flush_rewrite_rules(); }
+    public static function activate(): void { self::instance()->register_post_types(); WPIE_Commerce::activate(); flush_rewrite_rules(); }
     public static function deactivate(): void { flush_rewrite_rules(); }
 
     public function register_post_types(): void {
