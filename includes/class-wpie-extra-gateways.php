@@ -105,6 +105,7 @@ final class WPIE_Extra_Gateways {
             $handle = sanitize_text_field(self::secret((string)($profile['infinitepay_handle'] ?? '')));
             $api_key = self::secret((string)($profile['infinitepay_api_key'] ?? ''));
             if (!$handle && !$api_key) { return new WP_Error('wpie_infinitepay_credentials', 'Cadastre sua InfiniteTag ou a API Key da InfinitePay na aba Recebimentos.'); }
+            if ($amount_cents < 100) { return new WP_Error('wpie_infinitepay_minimum', 'A InfinitePay exige pagamento mínimo de R$ 1,00.'); }
             $items = (array)get_post_meta($order_id, '_wpie_items', true);
             $line_items = [];
             foreach ($items as $item) {
@@ -138,7 +139,13 @@ final class WPIE_Extra_Gateways {
         foreach ($items as $item) {
             $qty = max(1, (int)$item['quantity']);
             $unit = (int)$item['unit_face_cents'] + (int)$item['unit_fee_cents'];
-            $stone_items[] = ['amount'=>$unit,'description'=>sanitize_text_field($item['name']),'quantity'=>$qty];
+            $discount_qty = max(0, (int)($item['discounted_quantity'] ?? 0));
+            $regular_qty = max(0, $qty - $discount_qty);
+            if ($regular_qty) { $stone_items[] = ['amount'=>$unit,'description'=>sanitize_text_field($item['name']),'quantity'=>$regular_qty]; }
+            if ($discount_qty) {
+                $discount_unit = (int)($item['discounted_unit_face_cents'] ?? $item['unit_face_cents']) + (int)($item['discounted_unit_fee_cents'] ?? $item['unit_fee_cents']);
+                $stone_items[] = ['amount'=>$discount_unit,'description'=>sanitize_text_field($item['name'].' (desconto)'),'quantity'=>$discount_qty];
+            }
         }
         $basic = base64_encode($secret_key . ':');
         $created = self::request('POST', 'https://api.stone.com.br/core/v5/orders', [
