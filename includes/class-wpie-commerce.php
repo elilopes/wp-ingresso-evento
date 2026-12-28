@@ -692,8 +692,8 @@ final class WPIE_Commerce {
         $user_id=is_array($oauth_data)?absint($oauth_data['user_id']??0):absint($oauth_data);
         $event_id=is_array($oauth_data)?absint($oauth_data['event_id']??0):0;
         if (!$user_id || !$code) { wp_die(esc_html__('Autorização Mercado Pago inválida ou expirada.','wp-ingresso-evento'),403); }
-        $client_id=defined('WPIE_MP_CLIENT_ID')?WPIE_MP_CLIENT_ID:'';
-        $secret=defined('WPIE_MP_CLIENT_SECRET')?WPIE_MP_CLIENT_SECRET:'';
+        $client_id=defined('WPIE_MP_CLIENT_ID')?WPIE_MP_CLIENT_ID:(class_exists('WPIE_Gateway_Admin')?WPIE_Gateway_Admin::platform_credential('mercadopago','client_id'):'');
+        $secret=defined('WPIE_MP_CLIENT_SECRET')?WPIE_MP_CLIENT_SECRET:(class_exists('WPIE_Gateway_Admin')?WPIE_Gateway_Admin::platform_credential('mercadopago','client_secret'):'');
         $response=wp_remote_post('https://api.mercadopago.com/oauth/token',['timeout'=>25,'headers'=>['Content-Type'=>'application/json'],'body'=>wp_json_encode([
             'client_id'=>$client_id,'client_secret'=>$secret,'grant_type'=>'authorization_code','code'=>$code,'redirect_uri'=>admin_url('admin-post.php?action=wpie_mp_oauth_callback')
         ])]);
