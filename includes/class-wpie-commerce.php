@@ -227,7 +227,7 @@ final class WPIE_Commerce {
             }
             echo '<p class="wpie-discount-field"><label>' . esc_html__('Código de desconto', 'wp-ingresso-evento') . '<input type="text" name="discount_code" maxlength="64" autocomplete="off" placeholder="' . esc_attr__('Digite seu código', 'wp-ingresso-evento') . '"></label></p>';
             echo '<p class="description">' . esc_html__('O desconto será validado e aplicado conforme a disponibilidade do código no momento da compra.', 'wp-ingresso-evento') . '</p>';
-            echo '<div class="wpie-purchase-total"><strong>' . esc_html__('Total estimado (com taxa de serviço):','wp-ingresso-evento') . '</strong> <output class="wpie-cart-total">R$ 0,00</output></div>';
+            echo '<div class="wpie-purchase-total"><strong>' . esc_html__('Total estimado antes do desconto (com taxa de serviço):','wp-ingresso-evento') . '</strong> <output class="wpie-cart-total">R$ 0,00</output></div>';
             echo '<button type="submit" class="wpie-buy-submit">' . esc_html__('Continuar para pagamento','wp-ingresso-evento') . '</button></form>';
         }
         echo '</section>';
@@ -673,6 +673,7 @@ final class WPIE_Commerce {
     }
 
     public function render_account_area(): string {
+        wp_enqueue_style('wpie-public');
         if (!is_user_logged_in()) { return '<p>'.esc_html__('Entre para acessar sua conta.','wp-ingresso-evento').' <a href="'.esc_url(wp_login_url(get_permalink())).'">'.esc_html__('Entrar','wp-ingresso-evento').'</a></p>'; }
         $user=wp_get_current_user(); $tab=sanitize_key($_GET['wpie_tab']??'dados');
         $tabs=['dados'=>__('Meus dados','wp-ingresso-evento'),'eventos'=>__('Meus eventos','wp-ingresso-evento'),'ingressos'=>__('Meus ingressos','wp-ingresso-evento')];
