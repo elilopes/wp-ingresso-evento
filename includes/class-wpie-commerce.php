@@ -8,6 +8,7 @@ if (!defined('ABSPATH')) { exit; }
 final class WPIE_Commerce {
     private const ORDER_TYPE = 'wpie_order';
     private const SECTOR_META = '_wpie_sectors';
+    private const DISCOUNT_META = '_wpie_discount_codes';
     private const MODES = ['tickets', 'tables', 'both'];
 
     public function __construct() {
@@ -17,6 +18,7 @@ final class WPIE_Commerce {
         add_action('save_post_wpie_event', [$this, 'save_event_metabox']);
         add_filter('the_content', [$this, 'append_purchase_form'], 30);
         add_action('admin_post_wpie_buy', [$this, 'create_checkout']);
+        add_action('admin_post_wpie_save_discount', [$this, 'save_discount_code']);
         add_action('admin_post_nopriv_wpie_buy', [$this, 'require_login']);
         add_action('admin_post_wpie_mp_connect', [$this, 'start_oauth']);
         add_action('admin_post_nopriv_wpie_mp_oauth_callback', [$this, 'oauth_callback']);
@@ -36,6 +38,7 @@ final class WPIE_Commerce {
         global $wpdb;
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $table = $wpdb->prefix . 'wpie_inventory';
+        $discount_table = $wpdb->prefix . 'wpie_discount_inventory';
         $charset = $wpdb->get_charset_collate();
         dbDelta("CREATE TABLE {$table} (
             event_id bigint(20) unsigned NOT NULL,
@@ -45,14 +48,22 @@ final class WPIE_Commerce {
             reserved int(10) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (event_id,sector_key)
         ) {$charset};");
-        update_option('wpie_db_version', '1.0.0');
+        dbDelta("CREATE TABLE {$discount_table} (
+            event_id bigint(20) unsigned NOT NULL,
+            code_key varchar(64) NOT NULL,
+            capacity int(10) unsigned NOT NULL DEFAULT 0,
+            sold int(10) unsigned NOT NULL DEFAULT 0,
+            reserved int(10) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (event_id,code_key)
+        ) {$charset};");
+        update_option('wpie_db_version', '1.1.0');
         if (!wp_next_scheduled('wpie_expire_orders')) {
             wp_schedule_event(time() + 300, 'hourly', 'wpie_expire_orders');
         }
     }
 
     public function maybe_upgrade(): void {
-        if (get_option('wpie_db_version') !== '1.0.0') {
+        if (get_option('wpie_db_version') !== '1.1.0') {
             self::activate();
             $events=get_posts(['post_type'=>'wpie_event','post_status'=>'any','numberposts'=>-1]);
             foreach ($events as $event) { $sectors=get_post_meta($event->ID,self::SECTOR_META,true); if (is_array($sectors) && $sectors) { $this->sync_inventory($event->ID,$sectors); } }
@@ -132,6 +143,43 @@ final class WPIE_Commerce {
         $this->sync_inventory($post_id, array_values($sectors));
     }
 
+    public function save_discount_code(): void {
+        if (!is_user_logged_in()) { auth_redirect(); exit; }
+        $event_id = absint($_POST['event_id'] ?? 0);
+        $nonce = sanitize_text_field(wp_unslash($_POST['wpie_discount_nonce'] ?? ''));
+        $event = get_post($event_id);
+        if (!$event_id || !$event || $event->post_type !== 'wpie_event' || (int)$event->post_author !== get_current_user_id() ||
+            !wp_verify_nonce($nonce, 'wpie_discount_' . $event_id) || !current_user_can('edit_post', $event_id)) {
+            wp_die(esc_html__('Não foi possível validar o cadastro do desconto.', 'wp-ingresso-evento'), 403);
+        }
+        $code = strtoupper(sanitize_text_field(wp_unslash($_POST['discount_code'] ?? '')));
+        $code_key = sanitize_key(strtolower($code));
+        $type = sanitize_key(wp_unslash($_POST['discount_type'] ?? 'percent'));
+        $amount_raw = str_replace(',', '.', sanitize_text_field(wp_unslash($_POST['discount_amount'] ?? '')));
+        $amount = is_numeric($amount_raw) ? (float)$amount_raw : 0;
+        $capacity = absint($_POST['discount_quantity'] ?? 0);
+        $applies_to = sanitize_key(wp_unslash($_POST['discount_applies_to'] ?? 'both'));
+        if (!$code_key || strlen($code_key) > 64 || !in_array($type, ['percent','fixed'], true) ||
+            !in_array($applies_to, ['ticket','table','both'], true) || $amount <= 0 || $capacity < 1 ||
+            ($type === 'percent' && $amount > 100)) {
+            wp_die(esc_html__('Informe um código válido, desconto maior que zero e quantidade disponível maior que zero. Percentuais devem ser de até 100%.', 'wp-ingresso-evento'), 400);
+        }
+        $codes = get_post_meta($event_id, self::DISCOUNT_META, true);
+        if (!is_array($codes)) { $codes = []; }
+        $codes[$code_key] = ['code'=>$code,'type'=>$type,'amount'=>round($amount,2),'capacity'=>$capacity,'applies_to'=>$applies_to];
+        update_post_meta($event_id, self::DISCOUNT_META, $codes);
+        global $wpdb;
+        $table = $wpdb->prefix . 'wpie_discount_inventory';
+        $wpdb->query($wpdb->prepare(
+            "INSERT INTO {$table} (event_id,code_key,capacity,sold,reserved) VALUES (%d,%s,%d,0,0)
+             ON DUPLICATE KEY UPDATE capacity=GREATEST(VALUES(capacity),sold+reserved)",
+            $event_id, $code_key, $capacity
+        ));
+        $redirect = wp_get_referer() ?: home_url('/');
+        wp_safe_redirect(add_query_arg(['wpie_tab'=>'eventos','wpie_discount_saved'=>'1'], $redirect));
+        exit;
+    }
+
     private function sync_inventory(int $event_id, array $sectors): void {
         global $wpdb;
         $table = $wpdb->prefix . 'wpie_inventory';
@@ -175,6 +223,8 @@ final class WPIE_Commerce {
                 }
                 echo '</div>';
             }
+            echo '<p class="wpie-discount-field"><label>' . esc_html__('Código de desconto', 'wp-ingresso-evento') . '<input type="text" name="discount_code" maxlength="64" autocomplete="off" placeholder="' . esc_attr__('Digite seu código', 'wp-ingresso-evento') . '"></label></p>';
+            echo '<p class="description">' . esc_html__('O desconto será validado e aplicado conforme a disponibilidade do código no momento da compra.', 'wp-ingresso-evento') . '</p>';
             echo '<div class="wpie-purchase-total"><strong>' . esc_html__('Total estimado (com taxa de serviço):','wp-ingresso-evento') . '</strong> <output class="wpie-cart-total">R$ 0,00</output></div>';
             echo '<button type="submit" class="wpie-buy-submit">' . esc_html__('Continuar para pagamento','wp-ingresso-evento') . '</button></form>';
         }
@@ -212,16 +262,74 @@ final class WPIE_Commerce {
             $face_total += $face * $qty; $fee_total += $fee * $qty; $quantity_total += $qty;
         }
         if (!$items) { wp_die(esc_html__('Selecione pelo menos um ingresso ou uma mesa.', 'wp-ingresso-evento'), 400); }
+
+        $discount_code = strtoupper(sanitize_text_field(wp_unslash($_POST['discount_code'] ?? '')));
+        $discount_code_key = sanitize_key(strtolower($discount_code));
+        $discount = null;
+        $discounted_quantity = 0;
+        if ($discount_code !== '') {
+            $codes = get_post_meta($event_id, self::DISCOUNT_META, true);
+            $discount = is_array($codes) ? ($codes[$discount_code_key] ?? null) : null;
+            if (!$discount || empty($discount['type']) || empty($discount['amount'])) {
+                wp_die(esc_html__('Código de desconto inválido para este evento.', 'wp-ingresso-evento'), 400);
+            }
+            $eligible_quantity = 0;
+            foreach ($items as $item) {
+                if (($discount['applies_to'] ?? 'both') === 'both' || ($discount['applies_to'] ?? 'both') === $item['kind']) {
+                    $eligible_quantity += (int)$item['quantity'];
+                }
+            }
+            if ($eligible_quantity < 1) {
+                wp_die(esc_html__('Este código não se aplica aos itens selecionados.', 'wp-ingresso-evento'), 400);
+            }
+            $discounted_quantity = $this->reserve_discount_inventory($event_id, $discount_code_key, $eligible_quantity);
+            if ($discounted_quantity < 1) {
+                wp_die(esc_html__('A quantidade de descontos deste código já foi utilizada. Remova o código ou escolha outro.', 'wp-ingresso-evento'), 409);
+            }
+            $remaining_discount = $discounted_quantity;
+            $face_total = 0; $fee_total = 0;
+            foreach ($items as &$item) {
+                $eligible = ($discount['applies_to'] ?? 'both') === 'both' || ($discount['applies_to'] ?? 'both') === $item['kind'];
+                $discount_qty = $eligible ? min((int)$item['quantity'], $remaining_discount) : 0;
+                $remaining_discount -= $discount_qty;
+                $original_face = (int)$item['unit_face_cents'];
+                $original_fee = (int)$item['unit_fee_cents'];
+                $discounted_face = $discount['type'] === 'percent'
+                    ? (int)round($original_face * (100 - (float)$discount['amount']) / 100)
+                    : max(0, $original_face - (int)round((float)$discount['amount'] * 100));
+                $discounted_fee = self::calculate_fee($discounted_face);
+                $item['discounted_quantity'] = $discount_qty;
+                $item['discounted_unit_face_cents'] = $discounted_face;
+                $item['discounted_unit_fee_cents'] = $discounted_fee;
+                $face_total += $discount_qty * $discounted_face + ((int)$item['quantity'] - $discount_qty) * $original_face;
+                $fee_total += $discount_qty * $discounted_fee + ((int)$item['quantity'] - $discount_qty) * $original_fee;
+            }
+            unset($item);
+        } else {
+            foreach ($items as &$item) {
+                $item['discounted_quantity'] = 0;
+                $item['discounted_unit_face_cents'] = (int)$item['unit_face_cents'];
+                $item['discounted_unit_fee_cents'] = (int)$item['unit_fee_cents'];
+            }
+            unset($item);
+        }
+
         $order_id = wp_insert_post(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','post_title'=>'Pedido pendente - ' . current_time('mysql'),'post_author'=>get_current_user_id()], true);
         if (is_wp_error($order_id)) { wp_die(esc_html($order_id->get_error_message()), 500); }
         update_post_meta($order_id,'_wpie_event_id',$event_id);
         update_post_meta($order_id,'_wpie_items',$items);
+        if ($discount_code !== '' && $discounted_quantity > 0) {
+            update_post_meta($order_id,'_wpie_discount_code',$discount_code);
+            update_post_meta($order_id,'_wpie_discount_code_key',$discount_code_key);
+            update_post_meta($order_id,'_wpie_discount_quantity',$discounted_quantity);
+        }
         update_post_meta($order_id,'_wpie_face_total_cents',$face_total);
         update_post_meta($order_id,'_wpie_fee_total_cents',$fee_total);
         update_post_meta($order_id,'_wpie_total_cents',$face_total+$fee_total);
         update_post_meta($order_id,'_wpie_order_status','pending');
         update_post_meta($order_id,'_wpie_expires_at',time()+30*MINUTE_IN_SECONDS);
         if (!$this->reserve_inventory($event_id,$items)) {
+            if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id,$discount_code_key,$discounted_quantity); }
             wp_update_post(['ID'=>$order_id,'post_status'=>'trash']);
             wp_die(esc_html__('A quantidade selecionada não está mais disponível. Atualize a página e tente novamente.', 'wp-ingresso-evento'), 409);
         }
@@ -238,6 +346,7 @@ final class WPIE_Commerce {
         $preference = $this->create_mp_preference($order_id,$event,$items,$face_total,$fee_total,$organizer_token);
         if (is_wp_error($preference)) {
             $this->release_inventory($event_id,$items);
+            if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id,$discount_code_key,$discounted_quantity); }
             update_post_meta($order_id,'_wpie_order_status','failed');
             wp_die(esc_html($preference->get_error_message()), 502);
         }
@@ -262,6 +371,27 @@ final class WPIE_Commerce {
                 }
             }
         }
+    }
+
+    private function reserve_discount_inventory(int $event_id, string $code_key, int $eligible_quantity): int {
+        global $wpdb;
+        $table = $wpdb->prefix . 'wpie_discount_inventory';
+        $row = $wpdb->get_row($wpdb->prepare("SELECT capacity,sold,reserved FROM {$table} WHERE event_id=%d AND code_key=%s", $event_id, $code_key), ARRAY_A);
+        if (!$row) { return 0; }
+        $available = max(0, (int)$row['capacity'] - (int)$row['sold'] - (int)$row['reserved']);
+        $quantity = min($eligible_quantity, $available);
+        if ($quantity < 1) { return 0; }
+        $updated = $wpdb->query($wpdb->prepare(
+            "UPDATE {$table} SET reserved=reserved+%d WHERE event_id=%d AND code_key=%s AND sold+reserved+%d<=capacity",
+            $quantity, $event_id, $code_key, $quantity
+        ));
+        return $updated === 1 ? $quantity : 0;
+    }
+
+    private function release_discount_inventory(int $event_id, string $code_key, int $quantity): void {
+        global $wpdb;
+        $table = $wpdb->prefix . 'wpie_discount_inventory';
+        $wpdb->query($wpdb->prepare("UPDATE {$table} SET reserved=GREATEST(0,reserved-%d) WHERE event_id=%d AND code_key=%s", $quantity, $event_id, $code_key));
     }
 
     private function reserve_inventory(int $event_id, array $items): bool {
@@ -290,7 +420,15 @@ final class WPIE_Commerce {
         $lines=[];
         foreach ($items as $item) {
             $unit=(int)$item['unit_face_cents']+(int)$item['unit_fee_cents'];
-            $lines[]=['id'=>$item['sector_key'],'title'=>$event->post_title.' - '.$item['name'],'currency_id'=>'BRL','quantity'=>(int)$item['quantity'],'unit_price'=>$unit/100];
+            $discounted_quantity = (int)($item['discounted_quantity'] ?? 0);
+            $regular_quantity = (int)$item['quantity'] - $discounted_quantity;
+            if ($discounted_quantity > 0) {
+                $discounted_unit = (int)$item['discounted_unit_face_cents'] + (int)$item['discounted_unit_fee_cents'];
+                $lines[]=['id'=>$item['sector_key'].'-discount','title'=>$event->post_title.' - '.$item['name'].' (desconto)','currency_id'=>'BRL','quantity'=>$discounted_quantity,'unit_price'=>$discounted_unit/100];
+            }
+            if ($regular_quantity > 0) {
+                $lines[]=['id'=>$item['sector_key'],'title'=>$event->post_title.' - '.$item['name'],'currency_id'=>'BRL','quantity'=>$regular_quantity,'unit_price'=>$unit/100];
+            }
         }
         $callback=rest_url('wpie/v1/mercadopago-webhook');
         $payload=[
@@ -330,6 +468,15 @@ final class WPIE_Commerce {
         update_post_meta($order_id,'_wpie_order_status','paid');
         update_post_meta($order_id,'_wpie_payment_id',$payment_id);
         update_post_meta($order_id,'_wpie_paid_at',current_time('mysql',true));
+        $discount_quantity = (int)get_post_meta($order_id,'_wpie_discount_quantity',true);
+        $discount_key = (string)get_post_meta($order_id,'_wpie_discount_code_key',true);
+        if ($discount_quantity > 0 && $discount_key !== '') {
+            $discount_table = $wpdb->prefix . 'wpie_discount_inventory';
+            $wpdb->query($wpdb->prepare(
+                "UPDATE {$discount_table} SET reserved=GREATEST(0,reserved-%d),sold=sold+%d WHERE event_id=%d AND code_key=%s",
+                $discount_quantity, $discount_quantity, $event_id, $discount_key
+            ));
+        }
         $this->ensure_tickets_issued($order_id);
     }
 
@@ -513,7 +660,29 @@ final class WPIE_Commerce {
         } elseif($tab==='eventos') {
             $events=get_posts(['post_type'=>'wpie_event','post_status'=>['publish','pending','draft'],'author'=>$user->ID,'numberposts'=>-1]);
             echo '<h2>'.esc_html($tabs[$tab]).'</h2>';
-            foreach($events as $event) { echo '<p><a href="'.esc_url(get_permalink($event)).'">'.esc_html($event->post_title).'</a> — '.esc_html(get_post_status_object($event->post_status)->label).'</p>'; }
+            if (isset($_GET['wpie_discount_saved'])) { echo '<p class="wpie-notice">'.esc_html__('Código de desconto salvo.','wp-ingresso-evento').'</p>'; }
+            foreach($events as $event) {
+                echo '<article class="wpie-organizer-event"><h3><a href="'.esc_url(get_permalink($event)).'">'.esc_html($event->post_title).'</a></h3><p>'.esc_html(get_post_status_object($event->post_status)->label).'</p>';
+                $codes=get_post_meta($event->ID,self::DISCOUNT_META,true);
+                if (is_array($codes) && $codes) {
+                    echo '<ul class="wpie-discount-list">';
+                    foreach ($codes as $code) {
+                        $kind_label=($code['applies_to']??'both')==='ticket'?__('ingressos','wp-ingresso-evento'):(($code['applies_to']??'both')==='table'?__('mesas','wp-ingresso-evento'):__('ingressos e mesas','wp-ingresso-evento'));
+                        $amount_label=($code['type']??'percent')==='percent'?number_format_i18n((float)$code['amount'],2).'%':'R$ '.number_format_i18n((float)$code['amount'],2);
+                        echo '<li><strong>'.esc_html($code['code']).'</strong> — '.esc_html($amount_label).' — '.esc_html((int)$code['capacity']).' '.esc_html__('unidades com desconto','wp-ingresso-evento').' — '.esc_html($kind_label).'</li>';
+                    }
+                    echo '</ul>';
+                }
+                echo '<details class="wpie-discount-editor"><summary>'.esc_html__('Cadastrar código de desconto','wp-ingresso-evento').'</summary>';
+                echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="wpie_save_discount"><input type="hidden" name="event_id" value="'.esc_attr($event->ID).'">';
+                wp_nonce_field('wpie_discount_'.$event->ID,'wpie_discount_nonce');
+                echo '<p><label>'.esc_html__('Código','wp-ingresso-evento').'<input name="discount_code" type="text" maxlength="64" required placeholder="EX: LANCAMENTO"></label></p>';
+                echo '<p><label>'.esc_html__('Tipo de desconto','wp-ingresso-evento').'<select name="discount_type"><option value="percent">'.esc_html__('% percentual','wp-ingresso-evento').'</option><option value="fixed">'.esc_html__('Valor fixo por unidade (R$)','wp-ingresso-evento').'</option></select></label></p>';
+                echo '<p><label>'.esc_html__('Desconto','wp-ingresso-evento').'<input name="discount_amount" type="number" min="0.01" step="0.01" required></label></p>';
+                echo '<p><label>'.esc_html__('Quantidade de ingressos/mesas com desconto','wp-ingresso-evento').'<input name="discount_quantity" type="number" min="1" step="1" required></label></p>';
+                echo '<p><label>'.esc_html__('Aplicar a','wp-ingresso-evento').'<select name="discount_applies_to"><option value="both">'.esc_html__('Ingressos e mesas','wp-ingresso-evento').'</option><option value="ticket">'.esc_html__('Somente ingressos','wp-ingresso-evento').'</option><option value="table">'.esc_html__('Somente mesas','wp-ingresso-evento').'</option></select></label></p>';
+                echo '<button type="submit" class="wpie-button">'.esc_html__('Salvar código','wp-ingresso-evento').'</button></form></details></article>';
+            }
             if(!$events) echo '<p>'.esc_html__('Você ainda não cadastrou eventos.','wp-ingresso-evento').'</p>';
         } else {
             $tickets=get_posts(['post_type'=>'wpie_ticket','post_status'=>'publish','author'=>$user->ID,'numberposts'=>-1]);
