@@ -15,7 +15,7 @@ final class WPIE_Celcoin_ITP {
         return is_array($s) ? $s : [];
     }
 
-    private static function decrypt(string $encoded): string {
+    public static function decrypt(string $encoded): string {
         if (!$encoded || !function_exists('openssl_decrypt')) { return ''; }
         $raw = base64_decode($encoded, true);
         if ($raw === false || strlen($raw) < 29) { return ''; }
