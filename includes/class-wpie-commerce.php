@@ -538,7 +538,7 @@ final class WPIE_Commerce {
         if (!class_exists('Endroid\\QrCode\\QrCode') || !class_exists('Endroid\\QrCode\\Writer\\SvgWriter')) { return ''; }
         try {
             $qr=new Endroid\QrCode\QrCode($payload);
-            $writer=new Endroid\QrCode\Writer\PngWriter();
+            $writer=new Endroid\QrCode\Writer\SvgWriter();
             $result=$writer->write($qr);
             return 'data:image/svg+xml;base64,'.base64_encode($result->getString());
         } catch (Throwable $e) { return ''; }
