@@ -405,12 +405,13 @@ final class WPIE_Commerce {
     }
 
     public function expire_pending_orders(): void {
-        $orders=get_posts(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','numberposts'=>100,'meta_key'=>'_wpie_order_status','meta_value'=>'pending']);
+        $orders=get_posts(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','numberposts'=>100,'meta_query'=>['relation'=>'OR',['key'=>'_wpie_order_status','value'=>'pending'],['key'=>'_wpie_order_status','value'=>'pending_manual']]]);
         foreach ($orders as $order) {
             $expires=(int)get_post_meta($order->ID,'_wpie_expires_at',true);
             if ($expires && $expires < time()) {
                 global $wpdb;
-                $claimed=$wpdb->update($wpdb->postmeta,['meta_value'=>'expired'],['post_id'=>$order->ID,'meta_key'=>'_wpie_order_status','meta_value'=>'pending'],['%s'],['%d','%s','%s']);
+                $current_status=(string)get_post_meta($order->ID,'_wpie_order_status',true);
+                $claimed=in_array($current_status,['pending','pending_manual'],true) ? $wpdb->update($wpdb->postmeta,['meta_value'=>'expired'],['post_id'=>$order->ID,'meta_key'=>'_wpie_order_status','meta_value'=>$current_status],['%s'],['%d','%s','%s']) : 0;
                 if ($claimed===1) {
                     $event_id=(int)get_post_meta($order->ID,'_wpie_event_id',true);
                     $items=get_post_meta($order->ID,'_wpie_items',true);
@@ -543,6 +544,9 @@ final class WPIE_Commerce {
         if (!is_user_logged_in()) { auth_redirect(); exit; }
         $order_id=absint($_POST['order_id']??0); $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true); $event=get_post($event_id);
         if (!$order_id || !$event || (int)$event->post_author!==get_current_user_id() || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['_wpnonce']??'')),'wpie_confirm_manual_'.$order_id) || get_post_meta($order_id,'_wpie_payment_provider',true)!=='pix_manual' || get_post_meta($order_id,'_wpie_order_status',true)!=='pending_manual') { wp_die(esc_html__('Não foi possível validar a confirmação deste pagamento.', 'wp-ingresso-evento'),403); }
+        global $wpdb;
+        $claimed=$wpdb->update($wpdb->postmeta,['meta_value'=>'pending'],['post_id'=>$order_id,'meta_key'=>'_wpie_order_status','meta_value'=>'pending_manual'],['%s'],['%d','%s','%s']);
+        if ($claimed !== 1) { wp_die(esc_html__('Este pedido já foi confirmado, expirou ou não está mais pendente.', 'wp-ingresso-evento'),409); }
         $this->mark_order_paid($order_id,'manual-confirmed-by-organizer');
         wp_safe_redirect(add_query_arg(['wpie_tab'=>'recebimentos','wpie_manual_confirmed'=>'1'],wp_get_referer()?:home_url('/'))); exit;
     }
