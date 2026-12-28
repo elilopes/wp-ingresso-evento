@@ -24,6 +24,7 @@ final class WPIE_Commerce {
         add_shortcode('wpie_area_usuario', [$this, 'render_account_area']);
         add_shortcode('wpie_checkin', [$this, 'render_scanner']);
         add_action('wp_enqueue_scripts', [$this, 'register_assets']);
+        add_action('wpie_expire_orders', [$this, 'expire_pending_orders']);
         add_action('show_user_profile', [$this, 'profile_fields']);
         add_action('edit_user_profile', [$this, 'profile_fields']);
         add_action('personal_options_update', [$this, 'save_profile_fields']);
@@ -115,8 +116,6 @@ final class WPIE_Commerce {
             $price = is_numeric(str_replace(',', '.', $price)) ? (float) str_replace(',', '.', $price) : -1;
             $capacity = absint($capacity);
             if (!$key || !$name || $price < 0 || isset($sectors[$key])) { continue; }
-            if ($mode === 'tickets' && $kind === 'table') { continue; }
-            if ($mode === 'tables' && $kind !== 'table') { continue; }
             $sectors[$key] = ['key'=>$key,'name'=>$name,'kind'=>$kind,'price'=>round($price,2),'capacity'=>$capacity];
         }
         update_post_meta($post_id, self::SECTOR_META, array_values($sectors));
@@ -230,7 +229,26 @@ final class WPIE_Commerce {
             wp_die(esc_html($preference->get_error_message()), 502);
         }
         update_post_meta($order_id,'_wpie_mp_preference_id',$preference['id']);
-        wp_safe_redirect($preference['init_point']); exit;
+        $checkout_url = esc_url_raw($preference['init_point']);
+        $checkout_host = wp_parse_url($checkout_url, PHP_URL_HOST);
+        if (!in_array($checkout_host, ['www.mercadopago.com.br','mercadopago.com.br','sandbox.mercadopago.com.br'], true)) { wp_die(esc_html__('URL de checkout Mercado Pago inválida.','wp-ingresso-evento'),502); }
+        wp_redirect($checkout_url); exit;
+    }
+
+    public function expire_pending_orders(): void {
+        $orders=get_posts(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','numberposts'=>100,'meta_key'=>'_wpie_order_status','meta_value'=>'pending']);
+        foreach ($orders as $order) {
+            $expires=(int)get_post_meta($order->ID,'_wpie_expires_at',true);
+            if ($expires && $expires < time()) {
+                global $wpdb;
+                $claimed=$wpdb->update($wpdb->postmeta,['meta_value'=>'expired'],['post_id'=>$order->ID,'meta_key'=>'_wpie_order_status','meta_value'=>'pending'],['%s'],['%d','%s','%s']);
+                if ($claimed===1) {
+                    $event_id=(int)get_post_meta($order->ID,'_wpie_event_id',true);
+                    $items=get_post_meta($order->ID,'_wpie_items',true);
+                    $this->release_inventory($event_id,(array)$items);
+                }
+            }
+        }
     }
 
     private function reserve_inventory(int $event_id, array $items): bool {
@@ -283,8 +301,10 @@ final class WPIE_Commerce {
     }
 
     private function mark_order_paid(int $order_id,string $payment_id): void {
-        $status=get_post_meta($order_id,'_wpie_order_status',true);
-        if ($status==='paid') { return; }
+        global $wpdb;
+        // Compare-and-set makes repeated webhooks idempotent across concurrent requests.
+        $claimed=$wpdb->update($wpdb->postmeta,['meta_value'=>'paid'],['post_id'=>$order_id,'meta_key'=>'_wpie_order_status','meta_value'=>'pending'],['%s'],['%d','%s','%s']);
+        if ($claimed !== 1) { return; }
         $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
         $items=get_post_meta($order_id,'_wpie_items',true);
         global $wpdb; $table=$wpdb->prefix.'wpie_inventory';
@@ -335,7 +355,24 @@ final class WPIE_Commerce {
     }
 
     private function get_organizer_token(int $user_id): string {
-        return $this->decrypt((string)get_user_meta($user_id,'_wpie_mp_access_token',true));
+        $expires=(int)get_user_meta($user_id,'_wpie_mp_token_expires',true);
+        $token=$this->decrypt((string)get_user_meta($user_id,'_wpie_mp_access_token',true));
+        if ($token && $expires > time()+300) { return $token; }
+        $refresh=$this->decrypt((string)get_user_meta($user_id,'_wpie_mp_refresh_token',true));
+        if (!$refresh) { return ''; }
+        $client_id=defined('WPIE_MP_CLIENT_ID')?WPIE_MP_CLIENT_ID:'';
+        $secret=defined('WPIE_MP_CLIENT_SECRET')?WPIE_MP_CLIENT_SECRET:'';
+        $response=wp_remote_post('https://api.mercadopago.com/oauth/token',[
+            'timeout'=>25,'headers'=>['Content-Type'=>'application/json'],
+            'body'=>wp_json_encode(['client_id'=>$client_id,'client_secret'=>$secret,'grant_type'=>'refresh_token','refresh_token'=>$refresh])
+        ]);
+        if (is_wp_error($response) || wp_remote_retrieve_response_code($response)>=300) { return ''; }
+        $data=json_decode(wp_remote_retrieve_body($response),true);
+        if (empty($data['access_token'])) { return ''; }
+        update_user_meta($user_id,'_wpie_mp_access_token',$this->encrypt($data['access_token']));
+        if (!empty($data['refresh_token'])) { update_user_meta($user_id,'_wpie_mp_refresh_token',$this->encrypt($data['refresh_token'])); }
+        update_user_meta($user_id,'_wpie_mp_token_expires',time()+absint($data['expires_in']??0));
+        return $data['access_token'];
     }
 
     public function start_oauth(): void {
@@ -346,7 +383,7 @@ final class WPIE_Commerce {
         set_transient('wpie_mp_oauth_'.hash('sha256',$state),get_current_user_id(),10*MINUTE_IN_SECONDS);
         $redirect=admin_url('admin-post.php?action=wpie_mp_oauth_callback');
         $url=add_query_arg(['client_id'=>$client_id,'response_type'=>'code','platform_id'=>'mp','state'=>$state,'redirect_uri'=>$redirect],'https://auth.mercadopago.com/authorization');
-        wp_safe_redirect($url); exit;
+        wp_redirect(esc_url_raw($url)); exit;
     }
 
     public function oauth_callback(): void {
@@ -391,7 +428,8 @@ final class WPIE_Commerce {
         if (is_wp_error($response) || wp_remote_retrieve_response_code($response)!==200) { return new WP_Error('wpie_payment_lookup_failed','Não foi possível confirmar o pagamento no Mercado Pago.',['status'=>502]); }
         $payment=json_decode(wp_remote_retrieve_body($response),true);
         $expected=(int)get_post_meta($order_id,'_wpie_total_cents',true);
-        if (($payment['status']??'')!=='approved' || (string)($payment['external_reference']??'')!==(string)$order_id || (int)round(((float)($payment['transaction_amount']??0))*100)!==$expected) {
+        $seller_id=(string)get_user_meta((int)$event->post_author,'_wpie_mp_user_id',true);
+        if (($payment['status']??'')!=='approved' || (string)($payment['external_reference']??'')!==(string)$order_id || (int)round(((float)($payment['transaction_amount']??0))*100)!==$expected || ($payment['currency_id']??'')!=='BRL' || ($seller_id && (string)($payment['collector_id']??'')!==$seller_id)) {
             return new WP_Error('wpie_payment_not_approved','O pagamento não corresponde a este pedido ou ainda não foi aprovado.',['status'=>409]);
         }
         $this->mark_order_paid($order_id,(string)$payment_id);
