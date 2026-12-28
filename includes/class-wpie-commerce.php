@@ -11,7 +11,7 @@ final class WPIE_Commerce {
     private const MODES = ['tickets', 'tables', 'both'];
 
     public function __construct() {
-        add_action('init', [$this, 'maybe_upgrade'], 1);
+        add_action('init', [$this, 'maybe_upgrade'], 20);
         add_action('init', [$this, 'register_types']);
         add_action('add_meta_boxes', [$this, 'add_event_metabox']);
         add_action('save_post_wpie_event', [$this, 'save_event_metabox']);
@@ -183,6 +183,7 @@ final class WPIE_Commerce {
     }
 
     private static function calculate_fee(int $face_cents): int {
+        if ($face_cents <= 0) { return 0; }
         $settings = get_option('wpie_settings', []);
         $value = max(0, (float)($settings['service_fee_value'] ?? 0));
         return (($settings['service_fee_type'] ?? 'percent') === 'fixed') ? (int)round($value * 100) : (int)round($face_cents * $value / 100);
@@ -200,7 +201,9 @@ final class WPIE_Commerce {
         $sectors = get_post_meta($event_id, self::SECTOR_META, true);
         $quantities = is_array($_POST['quantities'] ?? null) ? wp_unslash($_POST['quantities']) : [];
         $items = []; $face_total = 0; $fee_total = 0; $quantity_total = 0;
+        $mode=get_post_meta($event_id,'_wpie_sales_mode',true) ?: 'tickets';
         foreach ((array)$sectors as $sector) {
+            if (($mode==='tickets' && $sector['kind']==='table') || ($mode==='tables' && $sector['kind']!=='table')) { continue; }
             $qty = min(20, absint($quantities[$sector['key']] ?? 0));
             if (!$qty) { continue; }
             $face = (int)round(((float)$sector['price']) * 100);
@@ -334,7 +337,7 @@ final class WPIE_Commerce {
         foreach ((array)$items as $item) {
             $existing=get_posts(['post_type'=>'wpie_ticket','post_status'=>'publish','numberposts'=>-1,'fields'=>'ids','meta_query'=>[
                 ['key'=>'_wpie_order_id','value'=>$order_id],
-                ['key'=>'_wpie_sector','value'=>$item['name']]
+                ['key'=>'_wpie_sector_key','value'=>$item['sector_key']]
             ]]);
             $missing=max(0,(int)$item['quantity']-count($existing));
             for ($i=0;$i<$missing;$i++) {
@@ -355,6 +358,7 @@ final class WPIE_Commerce {
         update_post_meta($ticket_id,'_wpie_order_id',$order_id);
         update_post_meta($ticket_id,'_wpie_event_id',$event_id);
         update_post_meta($ticket_id,'_wpie_sector',$item['name']);
+        update_post_meta($ticket_id,'_wpie_sector_key',$item['sector_key']);
         update_post_meta($ticket_id,'_wpie_ticket_status','valid');
         update_post_meta($ticket_id,'_wpie_checkin_at','');
         update_post_meta($ticket_id,'_wpie_face_value_cents',(int)$item['unit_face_cents']);
@@ -502,8 +506,8 @@ final class WPIE_Commerce {
             echo '<h2>'.esc_html($tabs[$tab]).'</h2>';
             foreach($tickets as $ticket) {
                 $token=$this->decrypt((string)get_post_meta($ticket->ID,'_wpie_token_encrypted',true));
-                $payload=add_query_arg(['ticket'=>get_post_meta($ticket->ID,'_wpie_serial',true),'key'=>$token],home_url('/'));
-                $qr=$this->qr_data_uri($payload);
+                $payload=$token ? add_query_arg(['ticket'=>get_post_meta($ticket->ID,'_wpie_serial',true),'key'=>$token],home_url('/')) : '';
+                $qr=$payload ? $this->qr_data_uri($payload) : '';
                 echo '<article class="wpie-ticket"><strong>'.esc_html(get_post_meta($ticket->ID,'_wpie_serial',true)).'</strong><p>'.esc_html(get_the_title((int)get_post_meta($ticket->ID,'_wpie_event_id',true))).' — '.esc_html(get_post_meta($ticket->ID,'_wpie_sector',true)).'</p><p>'.esc_html(get_post_meta($ticket->ID,'_wpie_ticket_status',true)).'</p>';
                 if($qr) echo '<img class="wpie-ticket-qr" alt="'.esc_attr__('QR Code do ingresso','wp-ingresso-evento').'" src="'.esc_attr($qr).'">';
                 echo '</article>';
