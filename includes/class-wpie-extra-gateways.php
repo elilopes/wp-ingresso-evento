@@ -111,7 +111,7 @@ final class WPIE_Extra_Gateways {
         if ($provider === 'infinitepay') {
             $handle = sanitize_text_field(self::secret((string)($profile['infinitepay_handle'] ?? '')));
             $api_key = self::secret((string)($profile['infinitepay_api_key'] ?? ''));
-            if (!$handle && !$api_key) { return new WP_Error('wpie_infinitepay_credentials', 'Cadastre sua InfiniteTag ou a API Key da InfinitePay na aba Recebimentos.'); }
+            if (!$api_key) { return new WP_Error('wpie_infinitepay_credentials', 'Cadastre a API Key da InfinitePay. Ela é necessária para limitar o link a um único pagamento e configurar sua expiração.'); }
             if ($amount_cents < 100) { return new WP_Error('wpie_infinitepay_minimum', 'A InfinitePay exige pagamento mínimo de R$ 1,00.'); }
             $items = (array)get_post_meta($order_id, '_wpie_items', true);
             $line_items = [];
@@ -121,9 +121,115 @@ final class WPIE_Extra_Gateways {
                 $discount_qty = (int)($item['discounted_quantity'] ?? 0);
                 if ($discount_qty) { $line_items[] = ['quantity'=>$discount_qty,'price'=>(int)$item['discounted_unit_face_cents']+(int)$item['discounted_unit_fee_cents'],'description'=>sanitize_text_field($item['name'].' (desconto)')]; }
             }
-            $payload = ['items'=>$line_items,'order_nsu'=>$order_nsu,'redirect_url'=>$return_url,'webhook_url'=>$callback_url];
-            if ($handle) { $payload['handle'] = ltrim($handle, '$'); }
-            $headers = $api_key ? ['X-Api-Key'=>$api_key] : [];
+            $payload = ['items'=>$line_items,'order_nsu'=>$order_nsu,'redirect_url'=>$return_url,'webhook_url'=>$callback_url,
+                'options'=>['single_payment'=>true,'valid_until'=>gmdate('c',time()+30*MINUTE_IN_SECONDS),'payment_methods_enabled'=>['credit_card','pix']]];
+            if ($handle) { $payload['handle'] = ltrim($handle, '
+            $created = self::request('POST', 'https://api.checkout.infinitepay.io/links', $headers, $payload);
+            if (is_wp_error($created)) { return $created; }
+            $checkout = (string)($created['url'] ?? $created['checkout_url'] ?? $created['link'] ?? '');
+            if (!$checkout || wp_parse_url($checkout, PHP_URL_SCHEME) !== 'https') {
+                return new WP_Error('wpie_infinitepay_checkout', 'A InfinitePay não retornou uma URL HTTPS de checkout reconhecida.');
+            }
+            update_post_meta($order_id, '_wpie_payment_provider', 'infinitepay');
+            update_post_meta($order_id, '_wpie_infinitepay_order_nsu', $order_nsu);
+            update_post_meta($order_id, '_wpie_infinitepay_user_id', $user_id);
+            update_post_meta($order_id, '_wpie_infinitepay_handle_enc', (string)($profile['infinitepay_handle'] ?? ''));
+            return esc_url_raw($checkout);
+        }
+
+        $secret_key = self::secret((string)($profile['stone_secret_key'] ?? ''));
+        if (!$secret_key) { return new WP_Error('wpie_stone_credentials', 'Cadastre a Secret Key Stone/Pagar.me do organizador na aba Recebimentos.'); }
+        $customer_name = trim((string)($user ? $user->display_name : 'Comprador'));
+        $email = $user ? sanitize_email($user->user_email) : 'comprador@example.invalid';
+        $items = (array)get_post_meta($order_id, '_wpie_items', true);
+        $stone_items = [];
+        foreach ($items as $item) {
+            $qty = max(1, (int)$item['quantity']);
+            $unit = (int)$item['unit_face_cents'] + (int)$item['unit_fee_cents'];
+            $discount_qty = max(0, (int)($item['discounted_quantity'] ?? 0));
+            $regular_qty = max(0, $qty - $discount_qty);
+            if ($regular_qty) { $stone_items[] = ['amount'=>$unit,'description'=>sanitize_text_field($item['name']),'quantity'=>$regular_qty]; }
+            if ($discount_qty) {
+                $discount_unit = (int)($item['discounted_unit_face_cents'] ?? $item['unit_face_cents']) + (int)($item['discounted_unit_fee_cents'] ?? $item['unit_fee_cents']);
+                $stone_items[] = ['amount'=>$discount_unit,'description'=>sanitize_text_field($item['name'].' (desconto)'),'quantity'=>$discount_qty];
+            }
+        }
+        $basic = base64_encode($secret_key . ':');
+        $stone_base = strpos($secret_key, 'sk_test_') === 0 ? 'https://sdx.api.stone.com.br/core/v5' : 'https://api.stone.com.br/core/v5';
+        $created = self::request('POST', $stone_base . '/orders', [
+            'Authorization'=>'Basic '.$basic,
+            'Idempotency-Key'=>'wpie-order-'.$order_id,
+            'User-Agent'=>'WP-Ingresso-Eventos/0.8.0',
+        ], [
+            'code'=>$order_nsu,
+            'customer'=>['name'=>$customer_name,'email'=>$email],
+            'items'=>$stone_items,
+            'payments'=>[['payment_method'=>'pix','pix'=>['expires_in'=>1800]]],
+        ]);
+        if (is_wp_error($created) || empty($created['id'])) {
+            return is_wp_error($created) ? $created : new WP_Error('wpie_stone_checkout', 'A Stone não retornou o identificador do pedido.');
+        }
+        $charge = is_array($created['charges'][0] ?? null) ? $created['charges'][0] : [];
+        $transaction = is_array($charge['last_transaction'] ?? null) ? $charge['last_transaction'] : [];
+        $qr = (string)($transaction['qr_code'] ?? '');
+        if (!$qr) { return new WP_Error('wpie_stone_pix_missing', 'A Stone não retornou o QR Code Pix.'); }
+        update_post_meta($order_id, '_wpie_payment_provider', 'stone');
+        update_post_meta($order_id, '_wpie_stone_order_id', sanitize_text_field((string)$created['id']));
+        if (!empty($charge['id'])) { update_post_meta($order_id, '_wpie_stone_charge_id', sanitize_text_field((string)$charge['id'])); }
+        update_post_meta($order_id, '_wpie_stone_user_id', $user_id);
+        update_post_meta($order_id, '_wpie_stone_qr_code', $qr);
+        update_post_meta($order_id, '_wpie_stone_order_code', $order_nsu);
+        wp_schedule_single_event(time()+10, 'wpie_stone_poll_order', [$order_id]);
+        return add_query_arg(['wpie_stone_order'=>$order_id], get_permalink($event));
+    }
+
+    public static function verify_infinitepay(int $order_id, array $notification) {
+        $user_id = absint(get_post_meta($order_id, '_wpie_infinitepay_user_id', true));
+        $profile = self::profile($user_id, 'infinitepay', (int)get_post_meta($order_id, '_wpie_event_id', true));
+        $handle = ltrim(self::secret((string)($profile['infinitepay_handle'] ?? '')), '$');
+        $api_key = self::secret((string)($profile['infinitepay_api_key'] ?? ''));
+        $order_nsu = (string)get_post_meta($order_id, '_wpie_infinitepay_order_nsu', true);
+        $transaction_nsu = sanitize_text_field((string)($notification['transaction_nsu'] ?? ''));
+        $slug = sanitize_text_field((string)($notification['invoice_slug'] ?? $notification['slug'] ?? ''));
+        if (!$order_nsu || (string)($notification['order_nsu'] ?? '') !== $order_nsu || !$transaction_nsu || !$slug || !$api_key) {
+            return new WP_Error('wpie_infinitepay_notification_invalid', 'Notificação InfinitePay incompleta ou não vinculada ao pedido.');
+        }
+        $payload = ['order_nsu'=>$order_nsu,'transaction_nsu'=>$transaction_nsu,'slug'=>$slug];
+        if ($handle) { $payload['handle'] = $handle; }
+        $headers = ['X-Api-Key'=>$api_key];
+        $checked = self::request('POST', 'https://api.checkout.infinitepay.io/payment_check', $headers, $payload);
+        if (is_wp_error($checked)) { return $checked; }
+        $expected = (int)get_post_meta($order_id, '_wpie_total_cents', true);
+        if (empty($checked['success']) || empty($checked['paid']) || (int)($checked['amount'] ?? 0) !== $expected) {
+            return new WP_Error('wpie_infinitepay_unconfirmed', 'A consulta oficial da InfinitePay não confirmou valor e pagamento deste pedido.');
+        }
+        update_post_meta($order_id, '_wpie_infinitepay_transaction_nsu', $transaction_nsu);
+        update_post_meta($order_id, '_wpie_infinitepay_invoice_slug', $slug);
+        return $checked;
+    }
+
+    public static function picpay_status(int $order_id) {
+        $user_id = absint(get_post_meta($order_id, '_wpie_picpay_user_id', true));
+        $profile = self::profile($user_id, 'picpay', (int)get_post_meta($order_id, '_wpie_event_id', true));
+        $token = self::picpay_token($profile);
+        if (is_wp_error($token)) { return $token; }
+        $reference = (string)get_post_meta($order_id, '_wpie_picpay_reference', true);
+        if (!$reference) { return new WP_Error('wpie_picpay_reference', 'Referência PicPay ausente.'); }
+        return self::request('GET', 'https://api.picpay.com/ecommerce/v2/payments/'.rawurlencode($reference).'/status', ['Authorization'=>'Bearer '.$token]);
+    }
+
+    public static function stone_status(int $order_id) {
+        $user_id = absint(get_post_meta($order_id, '_wpie_stone_user_id', true));
+        $profile = self::profile($user_id, 'stone', (int)get_post_meta($order_id, '_wpie_event_id', true));
+        $secret_key = self::secret((string)($profile['stone_secret_key'] ?? ''));
+        $stone_id = (string)get_post_meta($order_id, '_wpie_stone_order_id', true);
+        if (!$secret_key || !$stone_id) { return new WP_Error('wpie_stone_reference', 'Credenciais ou referência Stone ausentes.'); }
+        $stone_base = strpos($secret_key, 'sk_test_') === 0 ? 'https://sdx.api.stone.com.br/core/v5' : 'https://api.stone.com.br/core/v5';
+        return self::request('GET', $stone_base.'/orders/'.rawurlencode($stone_id), ['Authorization'=>'Basic '.base64_encode($secret_key.':')]);
+    }
+}
+); }
+            $headers = ['X-Api-Key'=>$api_key];
             $created = self::request('POST', 'https://api.checkout.infinitepay.io/links', $headers, $payload);
             if (is_wp_error($created)) { return $created; }
             $checkout = (string)($created['url'] ?? $created['checkout_url'] ?? $created['link'] ?? '');
