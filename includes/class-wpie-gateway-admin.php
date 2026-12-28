@@ -101,6 +101,7 @@ final class WPIE_Gateway_Admin {
         echo '<p><label>Brand ID da instituição detentora<br><input class="regular-text" name="brand_id" value="' . esc_attr($of['brand_id'] ?? '') . '"></label></p>';
         echo '<p><label>Segredo HMAC do webhook<br><input class="regular-text" type="password" autocomplete="new-password" name="webhook_secret" value="" placeholder="' . esc_attr(!empty($of['webhook_secret']) ? 'Segredo salvo — deixe vazio para manter' : 'Segredo emitido/configurado pela Celcoin') . '"></label></p>';
         echo '<p>URL do webhook para cadastrar na Celcoin: <code>' . esc_html(rest_url('wpie/v1/celcoin-itp-webhook')) . '</code></p>';
+        echo '<p>URL de retorno OAuth/Open Finance para registrar na Celcoin: <code>' . esc_html(rest_url('wpie/v1/celcoin-itp-callback')) . '</code></p>';
         echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($of['contracted']), true, false) . '> Contrato comercial ITP aprovado</label></p>';
         echo '<p><label><input type="checkbox" name="redirect_registered" value="1" ' . checked(!empty($of['redirect_registered']), true, false) . '> URL de callback registrada e aprovada pela Celcoin</label></p>';
         echo '<p><label><input type="checkbox" name="production_certified" value="1" ' . checked(!empty($of['production_certified']), true, false) . '> Homologação/certificação de produção concluída</label></p>';
