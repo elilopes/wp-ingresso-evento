@@ -2,192 +2,477 @@
 if (!defined('ABSPATH')) { exit; }
 
 /**
- * Ticket identity, service-fee accounting, customer area and one-time check-in.
- * Payment-provider split payouts are intentionally handled by gateway adapters;
- * this class never pretends that recording a fee is the same as transferring funds.
+ * Checkout and event commerce. Real split requires each organizer to authorize
+ * the marketplace through Mercado Pago OAuth; platform credentials are constants.
  */
 final class WPIE_Commerce {
+    private const ORDER_TYPE = 'wpie_order';
+    private const SECTOR_META = '_wpie_sectors';
+    private const MODES = ['tickets', 'tables', 'both'];
+
     public function __construct() {
-        add_action('init', [$this, 'register_ticket_type']);
+        add_action('init', [$this, 'register_types']);
+        add_action('add_meta_boxes', [$this, 'add_event_metabox']);
+        add_action('save_post_wpie_event', [$this, 'save_event_metabox']);
+        add_filter('the_content', [$this, 'append_purchase_form'], 30);
+        add_action('admin_post_wpie_buy', [$this, 'create_checkout']);
+        add_action('admin_post_nopriv_wpie_buy', [$this, 'require_login']);
+        add_action('admin_post_wpie_mp_connect', [$this, 'start_oauth']);
+        add_action('admin_post_nopriv_wpie_mp_oauth_callback', [$this, 'oauth_callback']);
+        add_action('admin_post_wpie_mp_oauth_callback', [$this, 'oauth_callback']);
+        add_action('rest_api_init', [$this, 'register_routes']);
         add_shortcode('wpie_area_usuario', [$this, 'render_account_area']);
-        add_action('rest_api_init', [$this, 'register_rest_routes']);
-        add_action('admin_init', [$this, 'register_fee_settings']);
-        add_action('show_user_profile', [$this, 'render_user_profile_fields']);
-        add_action('edit_user_profile', [$this, 'render_user_profile_fields']);
-        add_action('personal_options_update', [$this, 'save_user_profile_fields']);
-        add_action('edit_user_profile_update', [$this, 'save_user_profile_fields']);
+        add_shortcode('wpie_checkin', [$this, 'render_scanner']);
+        add_action('wp_enqueue_scripts', [$this, 'register_assets']);
+        add_action('show_user_profile', [$this, 'profile_fields']);
+        add_action('edit_user_profile', [$this, 'profile_fields']);
+        add_action('personal_options_update', [$this, 'save_profile_fields']);
+        add_action('edit_user_profile_update', [$this, 'save_profile_fields']);
     }
 
-    public function register_ticket_type(): void {
+    public static function activate(): void {
+        global $wpdb;
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        $table = $wpdb->prefix . 'wpie_inventory';
+        $charset = $wpdb->get_charset_collate();
+        dbDelta("CREATE TABLE {$table} (
+            event_id bigint(20) unsigned NOT NULL,
+            sector_key varchar(64) NOT NULL,
+            capacity int(10) unsigned NOT NULL DEFAULT 0,
+            sold int(10) unsigned NOT NULL DEFAULT 0,
+            reserved int(10) unsigned NOT NULL DEFAULT 0,
+            PRIMARY KEY  (event_id,sector_key)
+        ) {$charset};");
+        if (!wp_next_scheduled('wpie_expire_orders')) {
+            wp_schedule_event(time() + 300, 'hourly', 'wpie_expire_orders');
+        }
+    }
+
+    public function register_types(): void {
         register_post_type('wpie_ticket', [
             'labels' => ['name' => __('Ingressos emitidos', 'wp-ingresso-evento'), 'singular_name' => __('Ingresso', 'wp-ingresso-evento')],
-            'public' => false, 'show_ui' => true, 'show_in_rest' => false,
-            'supports' => ['title', 'author'], 'menu_icon' => 'dashicons-tickets-alt',
+            'public' => false, 'show_ui' => true, 'supports' => ['title', 'author'], 'menu_icon' => 'dashicons-tickets-alt',
+        ]);
+        register_post_type(self::ORDER_TYPE, [
+            'labels' => ['name' => __('Pedidos', 'wp-ingresso-evento'), 'singular_name' => __('Pedido', 'wp-ingresso-evento')],
+            'public' => false, 'show_ui' => true, 'supports' => ['title', 'author'], 'menu_icon' => 'dashicons-cart',
         ]);
     }
 
-    public function register_fee_settings(): void {
-        register_setting('wpie_settings_group', 'wpie_settings', [
-            'sanitize_callback' => function ($input) {
-                $input = is_array($input) ? $input : [];
-                $old = get_option('wpie_settings', []);
-                return array_merge($old, [
-                    'submission_enabled' => !empty($input['submission_enabled']) ? 1 : 0,
-                    'submission_mode' => (($input['submission_mode'] ?? '') === 'publish') ? 'publish' : 'review',
-                    'service_fee_type' => (($input['service_fee_type'] ?? 'percent') === 'fixed') ? 'fixed' : 'percent',
-                    'service_fee_value' => max(0, min(100, (float) ($input['service_fee_value'] ?? 0))),
-                ]);
-            },
-        ]);
+    public function register_assets(): void {
+        wp_register_style('wpie-public', WPIE_URL . 'assets/css/public.css', [], WPIE_VERSION);
+        wp_register_script('wpie-commerce', WPIE_URL . 'assets/js/commerce.js', [], WPIE_VERSION, true);
     }
 
-    /** Returns integer cents; the platform fee is added to, not deducted from, face value. */
-    public static function calculate_amounts(int $face_value_cents): array {
-        $settings = get_option('wpie_settings', []);
-        $value = max(0, (float) ($settings['service_fee_value'] ?? 0));
-        $fee = (($settings['service_fee_type'] ?? 'percent') === 'fixed')
-            ? (int) round($value * 100)
-            : (int) round($face_value_cents * $value / 100);
-        return [
-            'ticket_face_value_cents' => max(0, $face_value_cents),
-            'service_fee_cents' => max(0, $fee),
-            'customer_total_cents' => max(0, $face_value_cents) + max(0, $fee),
-            'organizer_receivable_cents' => max(0, $face_value_cents),
-            'platform_receivable_cents' => max(0, $fee),
-        ];
+    public function add_event_metabox(): void {
+        add_meta_box('wpie-sales', __('Venda de ingressos e mesas', 'wp-ingresso-evento'), [$this, 'render_event_metabox'], 'wpie_event', 'normal', 'high');
     }
 
-    /**
-     * Issue only after the order is confirmed as paid (or for a zero-value ticket).
-     * $order_id and $event_id are existing WordPress post IDs.
-     */
-    public static function issue_ticket(int $order_id, int $event_id, int $user_id, int $face_value_cents, string $status = 'valid') {
-        if (!$order_id || !$event_id || !get_post($order_id) || !get_post($event_id)) {
-            return new WP_Error('wpie_invalid_reference', __('Pedido ou evento inválido.', 'wp-ingresso-evento'));
+    public function render_event_metabox(WP_Post $post): void {
+        if (!current_user_can('edit_post', $post->ID)) { return; }
+        wp_nonce_field('wpie_save_sales', 'wpie_sales_nonce');
+        $mode = get_post_meta($post->ID, '_wpie_sales_mode', true) ?: 'tickets';
+        $sectors = get_post_meta($post->ID, self::SECTOR_META, true);
+        if (!is_array($sectors) || !$sectors) {
+            $sectors = [
+                ['key'=>'popular','name'=>'Popular','kind'=>'ticket','price'=>0,'capacity'=>0],
+                ['key'=>'pista','name'=>'Pista','kind'=>'ticket','price'=>0,'capacity'=>0],
+                ['key'=>'vip','name'=>'VIP','kind'=>'ticket','price'=>0,'capacity'=>0],
+                ['key'=>'elite','name'=>'Elite','kind'=>'ticket','price'=>0,'capacity'=>0],
+                ['key'=>'front-stage','name'=>'Front-stage','kind'=>'ticket','price'=>0,'capacity'=>0],
+                ['key'=>'camarote-avulso','name'=>'Camarote avulso','kind'=>'table','price'=>0,'capacity'=>0],
+                ['key'=>'camarote-grupo','name'=>'Camarote grupo','kind'=>'table','price'=>0,'capacity'=>0],
+            ];
         }
-        $serial = 'WPIE-' . strtoupper(wp_generate_password(4, false, false)) . '-' . strtoupper(bin2hex(random_bytes(6)));
-        $token = bin2hex(random_bytes(32));
-        $amounts = self::calculate_amounts($face_value_cents);
-        $ticket_id = wp_insert_post([
-            'post_type' => 'wpie_ticket', 'post_status' => 'publish',
-            'post_title' => $serial, 'post_author' => $user_id,
-        ], true);
-        if (is_wp_error($ticket_id)) { return $ticket_id; }
-        update_post_meta($ticket_id, '_wpie_serial', $serial);
-        update_post_meta($ticket_id, '_wpie_token_hash', hash('sha256', $token));
-        update_post_meta($ticket_id, '_wpie_order_id', $order_id);
-        update_post_meta($ticket_id, '_wpie_event_id', $event_id);
-        update_post_meta($ticket_id, '_wpie_ticket_status', $status === 'valid' ? 'valid' : 'pending');
-        update_post_meta($ticket_id, '_wpie_checkin_at', '');
-        foreach ($amounts as $key => $amount) { update_post_meta($ticket_id, '_wpie_' . $key, $amount); }
-        return [
-            'ticket_id' => $ticket_id, 'serial' => $serial,
-            // Put this URL in a QR encoder. The raw bearer token is never stored in the database.
-            'qr_payload' => add_query_arg(['wpie_ticket' => rawurlencode($serial), 'wpie_key' => $token], home_url('/')),
-            'amounts' => $amounts,
-        ];
+        echo '<p><label><strong>' . esc_html__('Modalidade de venda', 'wp-ingresso-evento') . '</strong><br><select name="wpie_sales_mode">';
+        foreach (['tickets'=>__('Somente ingressos','wp-ingresso-evento'),'tables'=>__('Somente mesas','wp-ingresso-evento'),'both'=>__('Ingressos e mesas','wp-ingresso-evento')] as $value=>$label) {
+            echo '<option value="' . esc_attr($value) . '" ' . selected($mode, $value, false) . '>' . esc_html($label) . '</option>';
+        }
+        echo '</select></label></p>';
+        echo '<p>' . esc_html__('Configure um setor por linha no formato: identificador | nome | ingresso/mesa | preço em reais | quantidade disponível. Quantidade 0 significa ilimitada.', 'wp-ingresso-evento') . '</p>';
+        echo '<textarea name="wpie_sectors_text" rows="10" style="width:100%;font-family:monospace">';
+        foreach ($sectors as $sector) {
+            echo esc_textarea(implode(' | ', [$sector['key'], $sector['name'], $sector['kind'], number_format((float)$sector['price'], 2, '.', ''), (int)$sector['capacity']])) . "\n";
+        }
+        echo '</textarea><p class="description">' . esc_html__('Exemplos: popular | Popular | ingresso | 50.00 | 500; camarote-grupo | Camarote grupo | mesa | 800.00 | 20. Os preços são por ingresso ou por mesa.', 'wp-ingresso-evento') . '</p>';
     }
 
-    public function register_rest_routes(): void {
-        register_rest_route('wpie/v1', '/check-in', [
-            'methods' => WP_REST_Server::CREATABLE,
-            'callback' => [$this, 'check_in'],
-            'permission_callback' => function () {
-                return is_user_logged_in() && (current_user_can('manage_options') || current_user_can('edit_others_posts'));
-            },
-            'args' => [
-                'serial' => ['required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field'],
-                'key' => ['required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field'],
-            ],
+    public function save_event_metabox(int $post_id): void {
+        if (!isset($_POST['wpie_sales_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['wpie_sales_nonce'])), 'wpie_save_sales')) { return; }
+        if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) { return; }
+        if (!current_user_can('edit_post', $post_id)) { return; }
+        $mode = sanitize_key(wp_unslash($_POST['wpie_sales_mode'] ?? 'tickets'));
+        if (!in_array($mode, self::MODES, true)) { $mode = 'tickets'; }
+        update_post_meta($post_id, '_wpie_sales_mode', $mode);
+        $lines = preg_split('/\r\n|\r|\n/', (string) wp_unslash($_POST['wpie_sectors_text'] ?? ''));
+        $sectors = [];
+        foreach ($lines as $line) {
+            $parts = array_map('trim', explode('|', $line));
+            if (count($parts) < 5) { continue; }
+            [$key,$name,$kind,$price,$capacity] = array_pad($parts, 5, '');
+            $key = sanitize_key($key); $name = sanitize_text_field($name);
+            $kind = ($kind === 'mesa' || $kind === 'table') ? 'table' : 'ticket';
+            $price = is_numeric(str_replace(',', '.', $price)) ? (float) str_replace(',', '.', $price) : -1;
+            $capacity = absint($capacity);
+            if (!$key || !$name || $price < 0 || isset($sectors[$key])) { continue; }
+            if ($mode === 'tickets' && $kind === 'table') { continue; }
+            if ($mode === 'tables' && $kind !== 'table') { continue; }
+            $sectors[$key] = ['key'=>$key,'name'=>$name,'kind'=>$kind,'price'=>round($price,2),'capacity'=>$capacity];
+        }
+        update_post_meta($post_id, self::SECTOR_META, array_values($sectors));
+        $this->sync_inventory($post_id, array_values($sectors));
+    }
+
+    private function sync_inventory(int $event_id, array $sectors): void {
+        global $wpdb;
+        $table = $wpdb->prefix . 'wpie_inventory';
+        foreach ($sectors as $sector) {
+            $wpdb->query($wpdb->prepare(
+                "INSERT INTO {$table} (event_id,sector_key,capacity,sold,reserved) VALUES (%d,%s,%d,0,0)
+                 ON DUPLICATE KEY UPDATE capacity=VALUES(capacity)",
+                $event_id, $sector['key'], $sector['capacity']
+            ));
+        }
+    }
+
+    public function append_purchase_form(string $content): string {
+        if (!is_singular('wpie_event') || !in_the_loop() || !is_main_query()) { return $content; }
+        $event_id = get_the_ID();
+        $mode = get_post_meta($event_id, '_wpie_sales_mode', true) ?: 'tickets';
+        $sectors = get_post_meta($event_id, self::SECTOR_META, true);
+        if (!is_array($sectors) || !$sectors) { return $content; }
+        wp_enqueue_style('wpie-public'); wp_enqueue_script('wpie-commerce');
+        ob_start();
+        echo '<section class="wpie-purchase"><h2>' . esc_html__('Comprar ingressos ou mesas', 'wp-ingresso-evento') . '</h2>';
+        if (!is_user_logged_in()) {
+            echo '<p>' . esc_html__('Entre ou crie uma conta para continuar a compra.', 'wp-ingresso-evento') . ' <a href="' . esc_url(wp_login_url(get_permalink($event_id))) . '">' . esc_html__('Entrar', 'wp-ingresso-evento') . '</a></p>';
+        } else {
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="wpie-buy-form">';
+            echo '<input type="hidden" name="action" value="wpie_buy"><input type="hidden" name="event_id" value="' . esc_attr($event_id) . '">';
+            wp_nonce_field('wpie_buy_' . $event_id, 'wpie_buy_nonce');
+            foreach (['tickets'=>__('Ingressos','wp-ingresso-evento'),'tables'=>__('Mesas','wp-ingresso-evento')] as $kind=>$heading) {
+                if (($mode === 'tickets' && $kind !== 'tickets') || ($mode === 'tables' && $kind !== 'tables')) { continue; }
+                $kind_value = $kind === 'tables' ? 'table' : 'ticket';
+                $items = array_filter($sectors, static fn($s) => $s['kind'] === $kind_value);
+                if (!$items) { continue; }
+                echo '<div class="wpie-purchase-group"><h3>' . esc_html($heading) . '</h3>';
+                foreach ($items as $sector) {
+                    $price = (int) round(((float)$sector['price']) * 100);
+                    $fee = self::calculate_fee($price);
+                    echo '<div class="wpie-purchase-item" data-unit="' . esc_attr($price + $fee) . '">';
+                    echo '<div><strong>' . esc_html($sector['name']) . '</strong><small>' . esc_html($kind_value === 'table' ? __('Preço por mesa','wp-ingresso-evento') : __('Preço por ingresso','wp-ingresso-evento')) . ': ' . esc_html(self::money($price + $fee)) . '</small></div>';
+                    echo '<div class="wpie-qty"><button type="button" class="wpie-qty-minus" aria-label="' . esc_attr__('Diminuir quantidade','wp-ingresso-evento') . '">−</button><output>0</output><button type="button" class="wpie-qty-plus" aria-label="' . esc_attr__('Aumentar quantidade','wp-ingresso-evento') . '">+</button><input type="hidden" name="quantities[' . esc_attr($sector['key']) . ']" value="0"></div>';
+                    echo '</div>';
+                }
+                echo '</div>';
+            }
+            echo '<div class="wpie-purchase-total"><strong>' . esc_html__('Total estimado (com taxa de serviço):','wp-ingresso-evento') . '</strong> <output class="wpie-cart-total">R$ 0,00</output></div>';
+            echo '<button type="submit" class="wpie-buy-submit">' . esc_html__('Continuar para pagamento','wp-ingresso-evento') . '</button></form>';
+        }
+        echo '</section>';
+        return $content . ob_get_clean();
+    }
+
+    private static function calculate_fee(int $face_cents): int {
+        $settings = get_option('wpie_settings', []);
+        $value = max(0, (float)($settings['service_fee_value'] ?? 0));
+        return (($settings['service_fee_type'] ?? 'percent') === 'fixed') ? (int)round($value * 100) : (int)round($face_cents * $value / 100);
+    }
+    private static function money(int $cents): string { return 'R$ ' . number_format($cents / 100, 2, ',', '.'); }
+
+    public function require_login(): void { auth_redirect(); exit; }
+
+    public function create_checkout(): void {
+        if (!is_user_logged_in()) { auth_redirect(); exit; }
+        $event_id = absint($_POST['event_id'] ?? 0);
+        if (!$event_id || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['wpie_buy_nonce'] ?? '')), 'wpie_buy_' . $event_id)) { wp_die(esc_html__('Solicitação inválida.', 'wp-ingresso-evento'), 403); }
+        $event = get_post($event_id);
+        if (!$event || $event->post_type !== 'wpie_event' || $event->post_status !== 'publish') { wp_die(esc_html__('Evento indisponível.', 'wp-ingresso-evento'), 404); }
+        $sectors = get_post_meta($event_id, self::SECTOR_META, true);
+        $quantities = is_array($_POST['quantities'] ?? null) ? wp_unslash($_POST['quantities']) : [];
+        $items = []; $face_total = 0; $fee_total = 0; $quantity_total = 0;
+        foreach ((array)$sectors as $sector) {
+            $qty = min(20, absint($quantities[$sector['key']] ?? 0));
+            if (!$qty) { continue; }
+            $face = (int)round(((float)$sector['price']) * 100);
+            $fee = self::calculate_fee($face);
+            $items[] = ['sector_key'=>$sector['key'],'name'=>$sector['name'],'kind'=>$sector['kind'],'quantity'=>$qty,'unit_face_cents'=>$face,'unit_fee_cents'=>$fee];
+            $face_total += $face * $qty; $fee_total += $fee * $qty; $quantity_total += $qty;
+        }
+        if (!$items) { wp_die(esc_html__('Selecione pelo menos um ingresso ou uma mesa.', 'wp-ingresso-evento'), 400); }
+        $order_id = wp_insert_post(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','post_title'=>'Pedido pendente - ' . current_time('mysql'),'post_author'=>get_current_user_id()], true);
+        if (is_wp_error($order_id)) { wp_die(esc_html($order_id->get_error_message()), 500); }
+        update_post_meta($order_id,'_wpie_event_id',$event_id);
+        update_post_meta($order_id,'_wpie_items',$items);
+        update_post_meta($order_id,'_wpie_face_total_cents',$face_total);
+        update_post_meta($order_id,'_wpie_fee_total_cents',$fee_total);
+        update_post_meta($order_id,'_wpie_total_cents',$face_total+$fee_total);
+        update_post_meta($order_id,'_wpie_order_status','pending');
+        update_post_meta($order_id,'_wpie_expires_at',time()+30*MINUTE_IN_SECONDS);
+        if (!$this->reserve_inventory($event_id,$items)) {
+            wp_update_post(['ID'=>$order_id,'post_status'=>'trash']);
+            wp_die(esc_html__('A quantidade selecionada não está mais disponível. Atualize a página e tente novamente.', 'wp-ingresso-evento'), 409);
+        }
+        if ($face_total + $fee_total === 0) {
+            $this->mark_order_paid($order_id, 'free');
+            wp_safe_redirect(add_query_arg('wpie_order','free',get_permalink($event_id))); exit;
+        }
+        $organizer_token = $this->get_organizer_token((int)$event->post_author);
+        if (!$organizer_token) {
+            $this->release_inventory($event_id,$items);
+            update_post_meta($order_id,'_wpie_order_status','failed');
+            wp_die(esc_html__('O organizador ainda não conectou a conta Mercado Pago. Entre em contato com o organizador.', 'wp-ingresso-evento'), 409);
+        }
+        $preference = $this->create_mp_preference($order_id,$event,$items,$face_total,$fee_total,$organizer_token);
+        if (is_wp_error($preference)) {
+            $this->release_inventory($event_id,$items);
+            update_post_meta($order_id,'_wpie_order_status','failed');
+            wp_die(esc_html($preference->get_error_message()), 502);
+        }
+        update_post_meta($order_id,'_wpie_mp_preference_id',$preference['id']);
+        wp_safe_redirect($preference['init_point']); exit;
+    }
+
+    private function reserve_inventory(int $event_id, array $items): bool {
+        global $wpdb; $table=$wpdb->prefix.'wpie_inventory'; $reserved=[];
+        foreach ($items as $item) {
+            $qty=(int)$item['quantity']; $key=$item['sector_key'];
+            $ok=$wpdb->query($wpdb->prepare(
+                "UPDATE {$table} SET reserved=reserved+%d WHERE event_id=%d AND sector_key=%s AND (capacity=0 OR sold+reserved+%d<=capacity)",
+                $qty,$event_id,$key,$qty
+            ));
+            if ($ok !== 1) {
+                foreach ($reserved as $r) { $wpdb->query($wpdb->prepare("UPDATE {$table} SET reserved=GREATEST(0,reserved-%d) WHERE event_id=%d AND sector_key=%s",$r['quantity'],$event_id,$r['sector_key'])); }
+                return false;
+            }
+            $reserved[]=$item;
+        }
+        return true;
+    }
+
+    private function release_inventory(int $event_id,array $items): void {
+        global $wpdb; $table=$wpdb->prefix.'wpie_inventory';
+        foreach ($items as $item) { $wpdb->query($wpdb->prepare("UPDATE {$table} SET reserved=GREATEST(0,reserved-%d) WHERE event_id=%d AND sector_key=%s",(int)$item['quantity'],$event_id,$item['sector_key'])); }
+    }
+
+    private function create_mp_preference(int $order_id, WP_Post $event, array $items, int $face_total, int $fee_total, string $seller_token) {
+        $lines=[];
+        foreach ($items as $item) {
+            $unit=(int)$item['unit_face_cents']+(int)$item['unit_fee_cents'];
+            $lines[]=['id'=>$item['sector_key'],'title'=>$event->post_title.' - '.$item['name'],'currency_id'=>'BRL','quantity'=>(int)$item['quantity'],'unit_price'=>$unit/100];
+        }
+        $callback=rest_url('wpie/v1/mercadopago-webhook');
+        $payload=[
+            'items'=>$lines,'marketplace_fee'=>$fee_total/100,
+            'external_reference'=>(string)$order_id,
+            'notification_url'=>add_query_arg('order_id',$order_id,$callback),
+            'back_urls'=>['success'=>add_query_arg('wpie_order','success',get_permalink($event)),'failure'=>add_query_arg('wpie_order','failure',get_permalink($event)),'pending'=>add_query_arg('wpie_order','pending',get_permalink($event))],
+            'auto_return'=>'approved',
+            'statement_descriptor'=>'INGRESSO EVENTO',
+        ];
+        $response=wp_remote_post('https://api.mercadopago.com/checkout/preferences',[
+            'timeout'=>25,'headers'=>['Authorization'=>'Bearer '.$seller_token,'Content-Type'=>'application/json','X-Idempotency-Key'=>'wpie-order-'.$order_id],
+            'body'=>wp_json_encode($payload),
         ]);
+        if (is_wp_error($response)) { return $response; }
+        $code=wp_remote_retrieve_response_code($response); $body=json_decode(wp_remote_retrieve_body($response),true);
+        if ($code < 200 || $code >= 300 || empty($body['init_point'])) {
+            return new WP_Error('wpie_mp_preference_failed',$body['message'] ?? __('Não foi possível iniciar o checkout Mercado Pago.','wp-ingresso-evento'));
+        }
+        return $body;
+    }
+
+    private function mark_order_paid(int $order_id,string $payment_id): void {
+        $status=get_post_meta($order_id,'_wpie_order_status',true);
+        if ($status==='paid') { return; }
+        $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
+        $items=get_post_meta($order_id,'_wpie_items',true);
+        global $wpdb; $table=$wpdb->prefix.'wpie_inventory';
+        foreach ((array)$items as $item) {
+            $wpdb->query($wpdb->prepare("UPDATE {$table} SET reserved=GREATEST(0,reserved-%d),sold=sold+%d WHERE event_id=%d AND sector_key=%s",(int)$item['quantity'],(int)$item['quantity'],$event_id,$item['sector_key']));
+        }
+        update_post_meta($order_id,'_wpie_order_status','paid');
+        update_post_meta($order_id,'_wpie_payment_id',$payment_id);
+        update_post_meta($order_id,'_wpie_paid_at',current_time('mysql',true));
+        foreach ((array)$items as $item) {
+            for ($i=0;$i<(int)$item['quantity'];$i++) {
+                $issued=$this->issue_ticket($order_id,$event_id,(int)get_post_field('post_author',$order_id),$item);
+                if (!is_wp_error($issued)) { add_post_meta($order_id,'_wpie_ticket_id',$issued['ticket_id']); }
+            }
+        }
+    }
+
+    private function issue_ticket(int $order_id,int $event_id,int $user_id,array $item) {
+        $serial='WPIE-'.strtoupper(wp_generate_password(5,false,false)).'-'.strtoupper(bin2hex(random_bytes(6)));
+        $token=bin2hex(random_bytes(32));
+        $ticket_id=wp_insert_post(['post_type'=>'wpie_ticket','post_status'=>'publish','post_title'=>$serial,'post_author'=>$user_id],true);
+        if (is_wp_error($ticket_id)) { return $ticket_id; }
+        update_post_meta($ticket_id,'_wpie_serial',$serial);
+        update_post_meta($ticket_id,'_wpie_token_hash',hash('sha256',$token));
+        update_post_meta($ticket_id,'_wpie_token_encrypted',$this->encrypt($token));
+        update_post_meta($ticket_id,'_wpie_order_id',$order_id);
+        update_post_meta($ticket_id,'_wpie_event_id',$event_id);
+        update_post_meta($ticket_id,'_wpie_sector',$item['name']);
+        update_post_meta($ticket_id,'_wpie_ticket_status','valid');
+        update_post_meta($ticket_id,'_wpie_checkin_at','');
+        update_post_meta($ticket_id,'_wpie_face_value_cents',(int)$item['unit_face_cents']);
+        update_post_meta($ticket_id,'_wpie_service_fee_cents',(int)$item['unit_fee_cents']);
+        return ['ticket_id'=>$ticket_id,'serial'=>$serial];
+    }
+
+    private function encrypt(string $plain): string {
+        if (!function_exists('openssl_encrypt')) { return ''; }
+        $key=hash('sha256',wp_salt('auth'),true); $iv=random_bytes(12); $tag='';
+        $cipher=openssl_encrypt($plain,'aes-256-gcm',$key,OPENSSL_RAW_DATA,$iv,$tag);
+        return $cipher===false ? '' : base64_encode($iv.$tag.$cipher);
+    }
+    private function decrypt(string $encoded): string {
+        if (!function_exists('openssl_decrypt') || !$encoded) { return ''; }
+        $raw=base64_decode($encoded,true); if ($raw===false || strlen($raw)<29) { return ''; }
+        $key=hash('sha256',wp_salt('auth'),true);
+        $plain=openssl_decrypt(substr($raw,28),'aes-256-gcm',$key,OPENSSL_RAW_DATA,substr($raw,0,12),substr($raw,12,16));
+        return is_string($plain)?$plain:'';
+    }
+
+    private function get_organizer_token(int $user_id): string {
+        return $this->decrypt((string)get_user_meta($user_id,'_wpie_mp_access_token',true));
+    }
+
+    public function start_oauth(): void {
+        if (!is_user_logged_in() || !current_user_can('edit_posts')) { wp_die(esc_html__('Acesso não autorizado.','wp-ingresso-evento'),403); }
+        $client_id=defined('WPIE_MP_CLIENT_ID')?WPIE_MP_CLIENT_ID:'';
+        if (!$client_id) { wp_die(esc_html__('Configure WPIE_MP_CLIENT_ID e WPIE_MP_CLIENT_SECRET no wp-config.php.','wp-ingresso-evento'),500); }
+        $state=wp_generate_password(40,false,false);
+        set_transient('wpie_mp_oauth_'.hash('sha256',$state),get_current_user_id(),10*MINUTE_IN_SECONDS);
+        $redirect=admin_url('admin-post.php?action=wpie_mp_oauth_callback');
+        $url=add_query_arg(['client_id'=>$client_id,'response_type'=>'code','platform_id'=>'mp','state'=>$state,'redirect_uri'=>$redirect],'https://auth.mercadopago.com/authorization');
+        wp_safe_redirect($url); exit;
+    }
+
+    public function oauth_callback(): void {
+        $state=sanitize_text_field(wp_unslash($_GET['state']??'')); $code=sanitize_text_field(wp_unslash($_GET['code']??''));
+        $user_id=(int)get_transient('wpie_mp_oauth_'.hash('sha256',$state));
+        delete_transient('wpie_mp_oauth_'.hash('sha256',$state));
+        if (!$user_id || !$code) { wp_die(esc_html__('Autorização Mercado Pago inválida ou expirada.','wp-ingresso-evento'),403); }
+        $client_id=defined('WPIE_MP_CLIENT_ID')?WPIE_MP_CLIENT_ID:'';
+        $secret=defined('WPIE_MP_CLIENT_SECRET')?WPIE_MP_CLIENT_SECRET:'';
+        $response=wp_remote_post('https://api.mercadopago.com/oauth/token',['timeout'=>25,'headers'=>['Content-Type'=>'application/json'],'body'=>wp_json_encode([
+            'client_id'=>$client_id,'client_secret'=>$secret,'grant_type'=>'authorization_code','code'=>$code,'redirect_uri'=>admin_url('admin-post.php?action=wpie_mp_oauth_callback')
+        ])]);
+        if (is_wp_error($response)) { wp_die(esc_html($response->get_error_message()),502); }
+        $data=json_decode(wp_remote_retrieve_body($response),true);
+        if (wp_remote_retrieve_response_code($response)>=300 || empty($data['access_token'])) { wp_die(esc_html__('Não foi possível concluir a autorização do Mercado Pago.','wp-ingresso-evento'),502); }
+        update_user_meta($user_id,'_wpie_mp_access_token',$this->encrypt($data['access_token']));
+        if (!empty($data['refresh_token'])) { update_user_meta($user_id,'_wpie_mp_refresh_token',$this->encrypt($data['refresh_token'])); }
+        update_user_meta($user_id,'_wpie_mp_token_expires',time()+absint($data['expires_in']??0));
+        update_user_meta($user_id,'_wpie_mp_user_id',sanitize_text_field((string)($data['user_id']??'')));
+        wp_safe_redirect(add_query_arg('wpie_mp_connected','1',get_author_posts_url($user_id))); exit;
+    }
+
+    public function register_routes(): void {
+        register_rest_route('wpie/v1','/mercadopago-webhook',['methods'=>'POST','callback'=>[$this,'mercadopago_webhook'],'permission_callback'=>'__return_true']);
+        register_rest_route('wpie/v1','/check-in',['methods'=>'POST','callback'=>[$this,'check_in'],'permission_callback'=>function(){return is_user_logged_in() && (current_user_can('manage_options') || current_user_can('edit_others_posts'));},'args'=>[
+            'serial'=>['required'=>true,'type'=>'string'],'key'=>['required'=>true,'type'=>'string']
+        ]]);
+    }
+
+    public function mercadopago_webhook(WP_REST_Request $request) {
+        $order_id=absint($request->get_param('order_id'));
+        $body=$request->get_json_params();
+        $payment_id=sanitize_text_field($body['data']['id']??$request->get_param('data.id')??'');
+        if (!$order_id || !$payment_id) { return new WP_Error('wpie_invalid_notification','Notificação incompleta.',['status'=>400]); }
+        if (get_post_meta($order_id,'_wpie_order_status',true)==='paid') { return rest_ensure_response(['received'=>true,'duplicate'=>true]); }
+        $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
+        $event=get_post($event_id);
+        if (!$event) { return new WP_Error('wpie_order_not_found','Pedido não encontrado.',['status'=>404]); }
+        $token=$this->get_organizer_token((int)$event->post_author);
+        if (!$token) { return new WP_Error('wpie_seller_not_connected','Conta do organizador não conectada.',['status'=>409]); }
+        $response=wp_remote_get('https://api.mercadopago.com/v1/payments/'.rawurlencode($payment_id),['timeout'=>20,'headers'=>['Authorization'=>'Bearer '.$token]]);
+        if (is_wp_error($response) || wp_remote_retrieve_response_code($response)!==200) { return new WP_Error('wpie_payment_lookup_failed','Não foi possível confirmar o pagamento no Mercado Pago.',['status'=>502]); }
+        $payment=json_decode(wp_remote_retrieve_body($response),true);
+        $expected=(int)get_post_meta($order_id,'_wpie_total_cents',true);
+        if (($payment['status']??'')!=='approved' || (string)($payment['external_reference']??'')!==(string)$order_id || (int)round(((float)($payment['transaction_amount']??0))*100)!==$expected) {
+            return new WP_Error('wpie_payment_not_approved','O pagamento não corresponde a este pedido ou ainda não foi aprovado.',['status'=>409]);
+        }
+        $this->mark_order_paid($order_id,(string)$payment_id);
+        return rest_ensure_response(['received'=>true,'paid'=>true]);
     }
 
     public function check_in(WP_REST_Request $request) {
         global $wpdb;
-        $serial = $request->get_param('serial');
-        $key = $request->get_param('key');
-        $ids = get_posts([
-            'post_type' => 'wpie_ticket', 'post_status' => 'publish', 'posts_per_page' => 1,
-            'fields' => 'ids', 'meta_key' => '_wpie_serial', 'meta_value' => $serial,
-        ]);
-        if (!$ids) { return new WP_Error('wpie_ticket_not_found', __('Ingresso não encontrado.', 'wp-ingresso-evento'), ['status' => 404]); }
-        $ticket_id = (int) $ids[0];
-        $stored_hash = (string) get_post_meta($ticket_id, '_wpie_token_hash', true);
-        if (!$stored_hash || !hash_equals($stored_hash, hash('sha256', $key))) {
-            return new WP_Error('wpie_invalid_ticket_key', __('Código do ingresso inválido.', 'wp-ingresso-evento'), ['status' => 403]);
-        }
-        if (get_post_meta($ticket_id, '_wpie_ticket_status', true) !== 'valid') {
-            return new WP_Error('wpie_ticket_unavailable', __('Ingresso cancelado, pendente ou já utilizado.', 'wp-ingresso-evento'), ['status' => 409]);
-        }
-        // Atomic compare-and-set: only one scanner can change valid -> used.
-        $updated = $wpdb->update(
-            $wpdb->postmeta,
-            ['meta_value' => 'used'],
-            ['post_id' => $ticket_id, 'meta_key' => '_wpie_ticket_status', 'meta_value' => 'valid'],
-            ['%s'], ['%d', '%s', '%s']
-        );
-        if ($updated !== 1) {
-            return new WP_Error('wpie_ticket_already_used', __('Ingresso já utilizado ou indisponível.', 'wp-ingresso-evento'), ['status' => 409]);
-        }
-        update_post_meta($ticket_id, '_wpie_checkin_at', current_time('mysql', true));
-        update_post_meta($ticket_id, '_wpie_checkin_by', get_current_user_id());
-        return rest_ensure_response([
-            'valid' => true, 'status' => 'used', 'serial' => $serial,
-            'event_id' => (int) get_post_meta($ticket_id, '_wpie_event_id', true),
-            'checked_in_at' => get_post_meta($ticket_id, '_wpie_checkin_at', true),
-        ]);
+        $serial=sanitize_text_field($request->get_param('serial')); $key=sanitize_text_field($request->get_param('key'));
+        $ids=get_posts(['post_type'=>'wpie_ticket','post_status'=>'publish','posts_per_page'=>1,'fields'=>'ids','meta_key'=>'_wpie_serial','meta_value'=>$serial]);
+        if (!$ids) { return new WP_Error('wpie_ticket_not_found','Ingresso não encontrado.',['status'=>404]); }
+        $id=(int)$ids[0]; $hash=(string)get_post_meta($id,'_wpie_token_hash',true);
+        if (!$hash || !hash_equals($hash,hash('sha256',$key))) { return new WP_Error('wpie_invalid_ticket','QR Code inválido.',['status'=>403]); }
+        $updated=$wpdb->update($wpdb->postmeta,['meta_value'=>'used'],['post_id'=>$id,'meta_key'=>'_wpie_ticket_status','meta_value'=>'valid'],['%s'],['%d','%s','%s']);
+        if ($updated!==1) { return new WP_Error('wpie_ticket_used','Ingresso já utilizado ou cancelado.',['status'=>409]); }
+        update_post_meta($id,'_wpie_checkin_at',current_time('mysql',true));
+        update_post_meta($id,'_wpie_checkin_by',get_current_user_id());
+        return rest_ensure_response(['valid'=>true,'serial'=>$serial,'event'=>get_the_title((int)get_post_meta($id,'_wpie_event_id',true)),'sector'=>get_post_meta($id,'_wpie_sector',true)]);
+    }
+
+    public function render_scanner(): string {
+        if (!is_user_logged_in() || !(current_user_can('manage_options') || current_user_can('edit_others_posts'))) { return '<p>'.esc_html__('Acesso restrito à equipe de check-in.','wp-ingresso-evento').'</p>'; }
+        wp_enqueue_script('wpie-commerce');
+        wp_localize_script('wpie-commerce','WPIECheckin',['endpoint'=>rest_url('wpie/v1/check-in'),'nonce'=>wp_create_nonce('wp_rest')]);
+        return '<section class="wpie-scanner"><h2>'.esc_html__('Leitor de ingressos','wp-ingresso-evento').'</h2><button type="button" id="wpie-start-scan">'.esc_html__('Abrir câmera','wp-ingresso-evento').'</button><video id="wpie-camera" playsinline></video><p id="wpie-scan-result" role="status"></p><label>'.esc_html__('Ou informe o conteúdo do QR Code','wp-ingresso-evento').'<input id="wpie-manual-qr" type="url"></label><button type="button" id="wpie-validate-manual">'.esc_html__('Validar ingresso','wp-ingresso-evento').'</button></section>';
     }
 
     public function render_account_area(): string {
-        if (!is_user_logged_in()) {
-            return '<p>' . esc_html__('Entre na sua conta para acessar seus dados, eventos e ingressos.', 'wp-ingresso-evento') . ' <a href="' . esc_url(wp_login_url(get_permalink())) . '">' . esc_html__('Entrar', 'wp-ingresso-evento') . '</a></p>';
-        }
-        $user = wp_get_current_user();
-        $tab = sanitize_key($_GET['wpie_tab'] ?? 'dados');
-        $tabs = ['dados' => __('Meus dados', 'wp-ingresso-evento'), 'eventos' => __('Meus eventos', 'wp-ingresso-evento'), 'ingressos' => __('Meus ingressos', 'wp-ingresso-evento')];
-        if (!isset($tabs[$tab])) { $tab = 'dados'; }
-        $base = remove_query_arg('wpie_tab');
-        ob_start();
-        echo '<nav class="wpie-account-nav" aria-label="' . esc_attr__('Menu do usuário', 'wp-ingresso-evento') . '">';
-        foreach ($tabs as $key => $label) {
-            echo '<a ' . ($tab === $key ? 'aria-current="page" ' : '') . 'href="' . esc_url(add_query_arg('wpie_tab', $key, $base)) . '">' . esc_html($label) . '</a> ';
-        }
+        if (!is_user_logged_in()) { return '<p>'.esc_html__('Entre para acessar sua conta.','wp-ingresso-evento').' <a href="'.esc_url(wp_login_url(get_permalink())).'">'.esc_html__('Entrar','wp-ingresso-evento').'</a></p>'; }
+        $user=wp_get_current_user(); $tab=sanitize_key($_GET['wpie_tab']??'dados');
+        $tabs=['dados'=>__('Meus dados','wp-ingresso-evento'),'eventos'=>__('Meus eventos','wp-ingresso-evento'),'ingressos'=>__('Meus ingressos','wp-ingresso-evento')];
+        if (!isset($tabs[$tab])) {$tab='dados';}
+        $base=remove_query_arg('wpie_tab'); ob_start();
+        echo '<nav class="wpie-account-nav" aria-label="'.esc_attr__('Menu do usuário','wp-ingresso-evento').'">';
+        foreach($tabs as $key=>$label) { echo '<a '.($tab===$key?'aria-current="page" ':'').'href="'.esc_url(add_query_arg('wpie_tab',$key,$base)).'">'.esc_html($label).'</a>'; }
         echo '</nav><section class="wpie-account-content">';
-        if ($tab === 'dados') {
-            echo '<h2>' . esc_html($tabs[$tab]) . '</h2><p>' . esc_html($user->display_name) . '</p><p>' . esc_html($user->user_email) . '</p>';
-            echo '<p><a href="' . esc_url(get_edit_user_link($user->ID)) . '">' . esc_html__('Editar perfil', 'wp-ingresso-evento') . '</a></p>';
-        } elseif ($tab === 'eventos') {
-            $events = get_posts(['post_type' => 'wpie_event', 'post_status' => ['publish', 'pending', 'draft'], 'author' => $user->ID, 'numberposts' => -1]);
-            echo '<h2>' . esc_html($tabs[$tab]) . '</h2>';
-            if (!$events) { echo '<p>' . esc_html__('Você ainda não cadastrou eventos.', 'wp-ingresso-evento') . '</p>'; }
-            foreach ($events as $event) { echo '<p><a href="' . esc_url(get_permalink($event)) . '">' . esc_html($event->post_title) . '</a> — ' . esc_html(get_post_status_object($event->post_status)->label) . '</p>'; }
+        if($tab==='dados') {
+            echo '<h2>'.esc_html($tabs[$tab]).'</h2><p>'.esc_html($user->display_name).' — '.esc_html($user->user_email).'</p><p><a href="'.esc_url(get_edit_user_link($user->ID)).'">'.esc_html__('Editar perfil','wp-ingresso-evento').'</a></p>';
+            $connect=admin_url('admin-post.php?action=wpie_mp_connect');
+            echo '<h3>'.esc_html__('Recebimentos do organizador','wp-ingresso-evento').'</h3><p>'.(get_user_meta($user->ID,'_wpie_mp_access_token',true)?esc_html__('Mercado Pago conectado.','wp-ingresso-evento'):esc_html__('Conecte sua conta Mercado Pago para receber pelas vendas dos seus eventos.','wp-ingresso-evento')).'</p><a class="wpie-button" href="'.esc_url($connect).'">'.esc_html__('Conectar Mercado Pago','wp-ingresso-evento').'</a>';
+        } elseif($tab==='eventos') {
+            $events=get_posts(['post_type'=>'wpie_event','post_status'=>['publish','pending','draft'],'author'=>$user->ID,'numberposts'=>-1]);
+            echo '<h2>'.esc_html($tabs[$tab]).'</h2>';
+            foreach($events as $event) { echo '<p><a href="'.esc_url(get_permalink($event)).'">'.esc_html($event->post_title).'</a> — '.esc_html(get_post_status_object($event->post_status)->label).'</p>'; }
+            if(!$events) echo '<p>'.esc_html__('Você ainda não cadastrou eventos.','wp-ingresso-evento').'</p>';
         } else {
-            $tickets = get_posts(['post_type' => 'wpie_ticket', 'post_status' => 'publish', 'author' => $user->ID, 'numberposts' => -1]);
-            echo '<h2>' . esc_html($tabs[$tab]) . '</h2>';
-            if (!$tickets) { echo '<p>' . esc_html__('Você ainda não possui ingressos.', 'wp-ingresso-evento') . '</p>'; }
-            foreach ($tickets as $ticket) {
-                $event_id = (int) get_post_meta($ticket->ID, '_wpie_event_id', true);
-                $status = get_post_meta($ticket->ID, '_wpie_ticket_status', true);
-                echo '<article class="wpie-ticket"><strong>' . esc_html(get_post_meta($ticket->ID, '_wpie_serial', true)) . '</strong> — ';
-                echo esc_html(get_the_title($event_id)) . ' — ' . esc_html($status) . '</article>';
+            $tickets=get_posts(['post_type'=>'wpie_ticket','post_status'=>'publish','author'=>$user->ID,'numberposts'=>-1]);
+            echo '<h2>'.esc_html($tabs[$tab]).'</h2>';
+            foreach($tickets as $ticket) {
+                $token=$this->decrypt((string)get_post_meta($ticket->ID,'_wpie_token_encrypted',true));
+                $payload=add_query_arg(['ticket'=>get_post_meta($ticket->ID,'_wpie_serial',true),'key'=>$token],home_url('/'));
+                $qr=$this->qr_data_uri($payload);
+                echo '<article class="wpie-ticket"><strong>'.esc_html(get_post_meta($ticket->ID,'_wpie_serial',true)).'</strong><p>'.esc_html(get_the_title((int)get_post_meta($ticket->ID,'_wpie_event_id',true))).' — '.esc_html(get_post_meta($ticket->ID,'_wpie_sector',true)).'</p><p>'.esc_html(get_post_meta($ticket->ID,'_wpie_ticket_status',true)).'</p>';
+                if($qr) echo '<img class="wpie-ticket-qr" alt="'.esc_attr__('QR Code do ingresso','wp-ingresso-evento').'" src="'.esc_attr($qr).'">';
+                echo '</article>';
             }
+            if(!$tickets) echo '<p>'.esc_html__('Você ainda não possui ingressos.','wp-ingresso-evento').'</p>';
         }
-        echo '</section>';
-        return (string) ob_get_clean();
+        echo '</section>'; return (string)ob_get_clean();
     }
 
-    public function render_user_profile_fields(WP_User $user): void {
-        if (!current_user_can('edit_user', $user->ID)) { return; } ?>
-        <h2><?php esc_html_e('Dados do participante', 'wp-ingresso-evento'); ?></h2>
-        <table class="form-table"><tr><th><label for="wpie_phone"><?php esc_html_e('Telefone', 'wp-ingresso-evento'); ?></label></th>
-        <td><input type="tel" name="wpie_phone" id="wpie_phone" value="<?php echo esc_attr(get_user_meta($user->ID, 'wpie_phone', true)); ?>" class="regular-text"></td></tr></table>
+    private function qr_data_uri(string $payload): string {
+        $autoload=WPIE_PATH.'vendor/autoload.php';
+        if (!file_exists($autoload)) { return ''; }
+        require_once $autoload;
+        if (!class_exists('Endroid\\QrCode\\QrCode') || !class_exists('Endroid\\QrCode\\Writer\\PngWriter')) { return ''; }
+        try {
+            $qr=new Endroid\QrCode\QrCode($payload);
+            $writer=new Endroid\QrCode\Writer\PngWriter();
+            $result=$writer->write($qr);
+            return 'data:image/png;base64,'.base64_encode($result->getString());
+        } catch (Throwable $e) { return ''; }
+    }
+
+    public function profile_fields(WP_User $user): void {
+        if(!current_user_can('edit_user',$user->ID)) return; ?>
+        <h2><?php esc_html_e('Dados do participante','wp-ingresso-evento'); ?></h2>
+        <table class="form-table"><tr><th><label for="wpie_phone"><?php esc_html_e('Telefone','wp-ingresso-evento'); ?></label></th><td><input type="tel" name="wpie_phone" id="wpie_phone" value="<?php echo esc_attr(get_user_meta($user->ID,'wpie_phone',true)); ?>" class="regular-text"></td></tr></table>
         <?php
     }
-
-    public function save_user_profile_fields(int $user_id): void {
-        if (!current_user_can('edit_user', $user_id)) { return; }
-        if (isset($_POST['wpie_phone'])) {
-            update_user_meta($user_id, 'wpie_phone', sanitize_text_field(wp_unslash($_POST['wpie_phone'])));
-        }
+    public function save_profile_fields(int $user_id): void {
+        if(current_user_can('edit_user',$user_id) && isset($_POST['wpie_phone'])) update_user_meta($user_id,'wpie_phone',sanitize_text_field(wp_unslash($_POST['wpie_phone'])));
     }
 }
