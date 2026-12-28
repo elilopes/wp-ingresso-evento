@@ -916,9 +916,10 @@ final class WPIE_Commerce {
         }
         $status = WPIE_Extra_Gateways::picpay_status($order_id);
         if (is_wp_error($status)) { return new WP_Error('wpie_picpay_status_failed','Não foi possível consultar o status diretamente no PicPay.',['status'=>502]); }
-        if ((string)($status['referenceId'] ?? '') !== $reference || ($status['status'] ?? '') !== 'paid' ||
-            (int)round(((float)($status['summary']['paid'] ?? 0))*100) !== (int)get_post_meta($order_id,'_wpie_total_cents',true)) {
-            return new WP_Error('wpie_picpay_not_paid','O PicPay ainda não confirmou pagamento integral para este pedido.',['status'=>409]);
+        if ((string)($status['referenceId'] ?? '') !== $reference) { return new WP_Error('wpie_picpay_reference_mismatch','Referência retornada pelo PicPay não corresponde ao pedido.',['status'=>409]); }
+        if (($status['status'] ?? '') !== 'paid') { update_post_meta($order_id,'_wpie_picpay_last_status',sanitize_key((string)($status['status'] ?? 'unknown'))); return rest_ensure_response(['received'=>true,'paid'=>false]); }
+        if ((int)round(((float)($status['summary']['paid'] ?? 0))*100) !== (int)get_post_meta($order_id,'_wpie_total_cents',true)) {
+            return new WP_Error('wpie_picpay_amount_mismatch','O valor confirmado pelo PicPay não corresponde ao pedido.',['status'=>409]);
         }
         update_post_meta($order_id,'_wpie_picpay_authorization_id',sanitize_text_field((string)($body['authorizationId'] ?? $status['authorizationId'] ?? '')));
         $current_status = (string)get_post_meta($order_id,'_wpie_order_status',true);
@@ -936,6 +937,10 @@ final class WPIE_Commerce {
     public function infinitepay_webhook(WP_REST_Request $request) {
         $body = $request->get_json_params();
         if (!is_array($body)) { return new WP_Error('wpie_infinitepay_payload','Webhook InfinitePay inválido.',['status'=>400]); }
+        $event_type = sanitize_key((string)($body['event'] ?? $body['type'] ?? ''));
+        if (in_array($event_type, ['created','canceled','refunded','payment_failed'], true) || empty($body['transaction_nsu']) || empty($body['invoice_slug']) && empty($body['slug'])) {
+            return rest_ensure_response(['received'=>true,'ignored'=>true]);
+        }
         $order_nsu = sanitize_text_field((string)($body['order_nsu'] ?? ''));
         if (!preg_match('/^WPIE-(\\d+)$/',$order_nsu,$match)) { return new WP_Error('wpie_infinitepay_order','Referência InfinitePay inválida.',['status'=>400]); }
         $order_id = absint($match[1]);
