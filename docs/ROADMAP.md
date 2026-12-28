@@ -1,50 +1,40 @@
 # Roadmap de implementação
 
 ## Fase 1 — Fundação
-- [x] Estrutura inicial do plugin e constantes.
-- [x] CPT de eventos e tipos de ingresso.
-- [x] Shortcode de listagem.
-- [x] Formulário público básico.
-- [x] Configuração de publicação automática ou revisão.
-- [ ] Testes automatizados e compatibilidade com temas.
+- [x] Estrutura inicial, CPT de eventos e formulário público.
+- [x] Configuração de revisão ou publicação automática.
 
 ## Fase 2 — Eventos e organizadores
-- [ ] Perfis/capacidades de organizador e propriedade dos eventos.
-- [ ] Campos completos: categoria, duração, classificação, lotação, mapa/localização.
-- [ ] Upload seguro de capa e galeria.
-- [ ] Calendário e filtros.
+- [ ] Perfis/capacidades específicas de organizador e propriedade dos eventos.
+- [ ] Campos completos, upload seguro, calendário, mapas e galeria.
 
-## Fase 3 — Ingressos e pedidos
-- [ ] Tipos: pago, gratuito e doação de alimentos.
-- [ ] Lotes, estoque, limites, cupons e taxas.
-- [ ] Checkout e confirmação idempotente.
-- [ ] Emissão e validação de QR Code.
+## Fase 3 — Ingressos, taxas e pedidos
+- [x] Modelo inicial de ingresso emitido com serial único.
+- [x] Cálculo separado do preço-base, taxa de serviço, total do comprador e recebíveis contábeis.
+- [x] Token secreto com hash armazenado e check-in de uso único.
+- [ ] Checkout, pedidos, estoque, lotes, cupons e emissão conectada à confirmação de pagamento.
+- [ ] Gerador/renderer de QR Code integrado ao frontend e app de leitura.
 
-## Fase 4 — Pagamentos
+## Fase 4 — Pagamentos e repasses
 - [ ] Contrato comum de gateway e registro de transações.
-- [ ] Mercado Pago: PIX, cartão e webhooks.
-- [ ] PicPay, conforme API e credenciais disponíveis.
-- [ ] Adaptadores adicionais e fluxo de reembolso.
-- [ ] Testes de sandbox, assinatura e repetição de webhook.
-- [ ] Nenhuma credencial ou dado de cartão no navegador.
+- [ ] Mercado Pago: PIX/cartão, webhooks e split/marketplace quando habilitado pela conta.
+- [ ] PicPay e outros gateways conforme APIs e recursos de split disponíveis.
+- [ ] Reconciliação, reembolso, sandbox, idempotência e comprovantes.
+- [ ] Não habilitar pagamentos reais antes dos testes end-to-end.
 
-## Fase 5 — Planta e mesas
+## Fase 5 — Conta e operação
+- [x] Shortcode da área do usuário com Meus dados, Meus eventos e Meus ingressos.
+- [ ] Painel do organizador, permissões e edição segura de dados.
+- [ ] Scanner mobile/câmera e interface de check-in para equipe autorizada.
+- [ ] Relatórios de vendas, taxas, repasses e auditoria.
+
+## Fase 6 — Planta e mesas
 - [ ] Editor visual com palco, pista, VIP, camarotes e áreas customizadas.
-- [ ] Filas, mesas numeradas e arrastar/soltar.
-- [ ] Configuração de 2/4 cadeiras e junção de mesas em 6 lugares.
-- [ ] Preço por setor/mesa e bloqueios administrativos.
-- [ ] Reserva temporária atômica, expiração e prevenção de dupla reserva.
+- [ ] Filas, mesas numeradas, cadeiras e combinação de mesas.
+- [ ] Reserva atômica, expiração e prevenção de dupla reserva.
 
-## Fase 6 — Operação e relatórios
-- [ ] Painel do organizador e painel global.
-- [ ] Check-in e prevenção de reutilização de ingresso.
-- [ ] Vendas, ocupação, taxas, repasses e exportações.
-- [ ] Logs, auditoria, privacidade e ferramentas LGPD.
-
-## Critérios obrigatórios antes de produção
-- Testes automatizados PHP/WordPress e testes de integração.
-- Testes concorrentes de compra/reserva.
-- Testes reais em sandbox de cada gateway.
-- Validação criptográfica de webhooks e reconciliação de pagamentos.
-- Revisão de autorização, CSRF, XSS, SQL injection e exposição de dados.
-- Testes de instalação, atualização, desativação e remoção sem perda acidental de pedidos.
+## Critérios antes de produção
+- Testes automatizados PHP/WordPress e integração.
+- Testes concorrentes de compra e check-in.
+- Testes reais em sandbox de cada gateway e split.
+- Revisão de autorização, CSRF, XSS, SQL injection, LGPD e logs.
