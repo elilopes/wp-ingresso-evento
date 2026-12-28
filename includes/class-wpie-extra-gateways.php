@@ -52,14 +52,14 @@ final class WPIE_Extra_Gateways {
         if (!$client_id || !$client_secret) { return new WP_Error('wpie_picpay_credentials', 'O organizador precisa cadastrar as credenciais PicPay Empresas.'); }
         $cache_key = 'wpie_picpay_token_' . hash('sha256', $client_id);
         $cached = get_transient($cache_key);
-        if (is_array($cached) && !empty($cached['token'])) { return $cached['token']; }
+        if (is_string($cached) && $cached !== '') { $cached_token = self::secret($cached); if ($cached_token !== '') { return $cached_token; } }
         $token = self::request('POST', 'https://api.picpay.com/oauth2/token', [], [
             'grant_type'=>'client_credentials', 'client_id'=>$client_id, 'client_secret'=>$client_secret,
         ]);
         if (is_wp_error($token) || empty($token['access_token'])) {
             return is_wp_error($token) ? $token : new WP_Error('wpie_picpay_auth', 'Não foi possível autenticar no PicPay.');
         }
-        set_transient($cache_key, ['token'=>(string)$token['access_token']], max(60, absint($token['expires_in'] ?? 300)-30));
+        set_transient($cache_key, WPIE_Celcoin_ITP::encrypt((string)$token['access_token']), max(60, absint($token['expires_in'] ?? 300)-30));
         return (string)$token['access_token'];
     }
 
