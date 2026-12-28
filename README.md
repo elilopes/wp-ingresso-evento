@@ -38,7 +38,7 @@ O organizador acessa **Recebimentos** para cadastrar credenciais/contas própria
 
 - Checkout Integrado oficial: cria link em POST https://api.checkout.infinitepay.io/links, redireciona o comprador e recebe eventos por webhook.
 - Cada webhook é validado com POST /payment_check; a notificação sem assinatura nunca é considerada prova suficiente.
-- O organizador cadastra InfiniteTag (handle) ou API Key. A API Key fica somente no servidor.
+- O organizador cadastra a API Key (obrigatória para esta integração) e, opcionalmente, a InfiniteTag. A chave fica somente no servidor; ela permite criar links de uso único com expiração de 30 minutos.
 - Aceita Pix e cartão conforme a configuração da conta InfinitePay. O checkout exige valor mínimo de R$ 1,00.
 - Não há sandbox: a documentação orienta teste com pagamento real de baixo valor e estorno manual pelo App/Conta Web.
 - A API Checkout Integrado não oferece split, subcontas, cancelamento ou estorno por API. O valor é creditado na conta vinculada à handle/API Key; a taxa da plataforma não é retida automaticamente.
