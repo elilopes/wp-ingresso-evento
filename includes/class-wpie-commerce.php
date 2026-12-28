@@ -881,8 +881,8 @@ final class WPIE_Commerce {
         $orders = get_posts(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','numberposts'=>1,'fields'=>'ids','meta_key'=>'_wpie_celcoin_itp_id','meta_value'=>$itp_id]);
         if (!$orders) { return new WP_Error('wpie_celcoin_order_missing', 'Pedido da notificação não encontrado.', ['status'=>404]); }
         if ($dedupe) { set_transient($dedupe, 1, DAY_IN_SECONDS); }
-        $this->poll_celcoin_order((int)$orders[0]);
-        return rest_ensure_response(['received'=>true]);
+        wp_schedule_single_event(time() + 1, 'wpie_celcoin_poll_order', [(int)$orders[0]]);
+        return rest_ensure_response(['received'=>true,'queued'=>true]);
     }
 
     public function poll_celcoin_order($order_id): void {
@@ -896,7 +896,7 @@ final class WPIE_Commerce {
         if (is_wp_error($detail)) {
             $attempts=(int)get_post_meta($order_id,'_wpie_celcoin_poll_attempts',true)+1;
             update_post_meta($order_id,'_wpie_celcoin_poll_attempts',$attempts);
-            if ($attempts<20) { wp_schedule_single_event(time()+30,'wpie_celcoin_poll_order',[$order_id]); }
+            if ($attempts<12) { wp_schedule_single_event(time()+5,'wpie_celcoin_poll_order',[$order_id]); }
             return;
         }
         $payment = is_array($detail['payment'] ?? null) ? $detail['payment'] : [];
@@ -925,7 +925,7 @@ final class WPIE_Commerce {
         $attempts=(int)get_post_meta($order_id,'_wpie_celcoin_poll_attempts',true)+1;
         update_post_meta($order_id,'_wpie_celcoin_poll_attempts',$attempts);
         update_post_meta($order_id,'_wpie_celcoin_payment_status',$status ?: 'UNKNOWN');
-        if ($attempts<20) { wp_schedule_single_event(time()+30,'wpie_celcoin_poll_order',[$order_id]); }
+        if ($attempts<12) { wp_schedule_single_event(time()+5,'wpie_celcoin_poll_order',[$order_id]); }
     }
 
     private function fail_celcoin_order(int $order_id, string $reason): void {
