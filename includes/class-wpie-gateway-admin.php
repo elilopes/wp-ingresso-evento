@@ -80,9 +80,13 @@ final class WPIE_Gateway_Admin {
             echo '<hr><h2>' . esc_html($name) . '</h2>';
             echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][commercial_approved]" value="1" ' . checked(!empty($p['commercial_approved']), true, false) . '> Credenciamento comercial aprovado pelo provedor</label></p>';
             echo '<p><label>Ambiente <select name="providers[' . esc_attr($key) . '][environment]"><option value="sandbox" ' . selected($p['environment'] ?? 'sandbox', 'sandbox', false) . '>Sandbox / testes</option><option value="production" ' . selected($p['environment'] ?? 'sandbox', 'production', false) . '>Produção</option></select></label></p>';
-            foreach (['client_id' => 'Client ID / OAuth Client ID', 'client_secret' => 'Client Secret / OAuth Secret', 'api_key' => 'Chave API privada / Access Token', 'webhook_secret' => 'Segredo de assinatura do webhook', 'platform_account_id' => 'ID da conta principal / marketplace'] as $field => $label) {
-                $exists = !empty($p[$field]);
-                echo '<p><label>' . esc_html($label) . '<br><input type="password" autocomplete="new-password" name="providers[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="" class="regular-text" placeholder="' . esc_attr($exists ? 'Credencial salva — deixe vazio para manter' : 'Informe somente se já foi emitida pelo provedor') . '"></label></p>';
+            if (in_array($key, ['picpay','infinitepay','stone'], true)) {
+                echo '<p class="description">' . esc_html__('As credenciais de comerciante são cadastradas pelo próprio organizador na aba Recebimentos; aqui o administrador controla somente aprovação comercial, homologação técnica e habilitação global.', 'wp-ingresso-evento') . '</p>';
+            } else {
+                foreach (['client_id' => 'Client ID / OAuth Client ID', 'client_secret' => 'Client Secret / OAuth Secret', 'api_key' => 'Chave API privada / Access Token', 'webhook_secret' => 'Segredo de assinatura do webhook', 'platform_account_id' => 'ID da conta principal / marketplace'] as $field => $label) {
+                    $exists = !empty($p[$field]);
+                    echo '<p><label>' . esc_html($label) . '<br><input type="password" autocomplete="new-password" name="providers[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="" class="regular-text" placeholder="' . esc_attr($exists ? 'Credencial salva — deixe vazio para manter' : 'Informe somente se já foi emitida pelo provedor') . '"></label></p>';
+                }
             }
             echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][technical_approved]" value="1" ' . checked(!empty($p['technical_approved']), true, false) . '> Homologação técnica concluída (credenciais, split, webhook e validação testados)</label></p>';
             $adapter = in_array($key, self::LIVE_ADAPTERS, true);
