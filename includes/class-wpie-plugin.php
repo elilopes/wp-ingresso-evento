@@ -9,6 +9,7 @@ final class WPIE_Plugin {
     }
     private function __construct() {
         require_once WPIE_PATH . 'includes/class-wpie-celcoin-itp.php';
+        require_once WPIE_PATH . 'includes/class-wpie-extra-gateways.php';
         require_once WPIE_PATH . 'includes/class-wpie-commerce.php';
         require_once WPIE_PATH . 'includes/class-wpie-gateway-admin.php';
         new WPIE_Commerce();
