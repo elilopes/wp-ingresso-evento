@@ -964,6 +964,7 @@ final class WPIE_Commerce {
         $stone_id = sanitize_text_field((string)($body['data']['id'] ?? $body['id'] ?? $body['order']['id'] ?? ''));
         if (!$stone_id) { return new WP_Error('wpie_stone_webhook_invalid','Webhook Stone sem ID de pedido.',['status'=>400]); }
         $orders = get_posts(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','numberposts'=>1,'fields'=>'ids','meta_key'=>'_wpie_stone_order_id','meta_value'=>$stone_id]);
+        if (!$orders) { $orders = get_posts(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','numberposts'=>1,'fields'=>'ids','meta_key'=>'_wpie_stone_charge_id','meta_value'=>$stone_id]); }
         if (!$orders) { return new WP_Error('wpie_stone_order_missing','Pedido Stone não encontrado.',['status'=>404]); }
         $order_id = (int)$orders[0];
         wp_schedule_single_event(time()+1,'wpie_stone_poll_order',[$order_id]);
