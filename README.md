@@ -51,11 +51,21 @@ O organizador acessa **Recebimentos** para cadastrar credenciais/contas própria
 - Esta implementação cobre Pix. Não habilita ainda cartão, Google Pay ou Apple Pay; esses meios exigem tokenização de pagamento e configuração de comerciante/certificados específicos.
 - Split Stone/Pagar.me depende do modelo PSP/marketplace, cadastro de recebedores e regras de divisão do contrato. O adaptador atual não executa split; a taxa fica contabilizada como valor a receber.
 
+### PayPal Checkout
+
+- Integração com PayPal Orders v2: OAuth Client Credentials, criação de pedido em BRL com idempotência, redirecionamento para aprovação, captura server-side após aprovação e validação de status, custom_id, moeda e valor antes da emissão do ingresso.
+- O organizador cadastra Client ID, Secret e Webhook ID da aplicação PayPal própria. O administrador controla sandbox/produção, aprovação comercial, homologação e habilitação global.
+- O webhook exige validação da assinatura no endpoint oficial verify-webhook-signature do PayPal. Cadastre CHECKOUT.ORDER.APPROVED e PAYMENT.CAPTURE.COMPLETED no painel de desenvolvedor da aplicação.
+- URL de webhook: `/wp-json/wpie/v1/paypal-webhook`.
+- Esta integração recebe na conta PayPal vinculada às credenciais do organizador. Não implementa split/partner fee nem onboarding PayPal Complete Payments; esses recursos exigem aprovação de plataforma/partner, onboarding de vendedores e contrato próprio.
+
 ### Ton, Samsung Pay, Google Pay e Apple Pay
 
-- **Ton:** não foi ativada integração porque não há API pública oficial de checkout online com webhooks e consulta de liquidação confirmada para este produto. Ton não é a mesma API que Stone/Pagar.me. Não usamos automação de links nem endpoints não documentados.
-- **Google Pay e Apple Pay:** a Stone/Pagar.me documenta esses meios na API v5, mas sua implementação exige tokenização no navegador, merchant ID e, no Apple Pay, certificados e validação de domínio. Ainda não estão expostos no checkout deste plugin.
-- **Samsung Pay:** não foi habilitado porque não há integração oficial validada no adaptador atual.
+- **Ton:** permanece desabilitado porque não há integração pública oficial de checkout online com confirmação de liquidação validada para este produto. Ton não é a mesma API que Stone/Pagar.me.
+- **Google Pay:** a API Web exige tokenização configurada para um gateway/adquirente. O adaptador Stone Pix atual não recebe tokens de cartão Google Pay; portanto, o método não é exibido nem habilitado.
+- **Apple Pay:** exige Merchant ID, certificados de Merchant Identity e Payment Processing, validação do domínio e sessão de comerciante por mTLS no servidor. O plugin ainda não implementa o processamento/tokenização Apple Pay; não é habilitado no checkout.
+- **Samsung Pay:** o Web Checkout exige parceria Samsung, Service ID e adquirente que processe pagamentos tokenizados. O plugin ainda não tem o adaptador de tokenização e captura do adquirente; permanece desabilitado.
+- Não são exibidos botões de carteiras que não tenham fluxo completo de tokenização, cobrança e confirmação pelo processador.
 
 ### Outros gateways configuráveis no painel
 
@@ -66,7 +76,7 @@ Asaas, PagBank e Pagar.me legado continuam apenas como registros de credenciamen
 O comprador visualiza o preço do ingresso/mesa acrescido da taxa configurada. A taxa fica registrada separadamente por pedido e provedor.
 
 - Mercado Pago Marketplace: split automático 1:1 conforme contrato e autorização Marketplace.
-- PicPay, InfinitePay, Stone Pix e Celcoin ITP: o adaptador atual não executa split automático. O pagamento é direcionado ao recebedor configurado; a taxa da plataforma fica registrada como valor a receber para conciliação/repasse.
+- PicPay, InfinitePay, Stone Pix, PayPal Checkout e Celcoin ITP: o adaptador atual não executa split automático. O pagamento é direcionado ao recebedor configurado; a taxa da plataforma fica registrada como valor a receber para conciliação/repasse.
 - InfinitePay informa expressamente que seu Checkout Integrado não oferece split ou subcontas.
 - A existência de um campo de recipient ID ou conta principal no painel não cria capacidade de split. Essa capacidade depende de produto contratado e API específica do provedor.
 
@@ -113,3 +123,8 @@ Shortcodes:
 - [Stone Dev Center — Split](https://devcenter.stone.com.br/stone-v5-split-pagamentos)
 - [Stone Dev Center — Google Pay](https://devcenter.stone.com.br/stone-v5-google-pay)
 - [Stone Dev Center — Apple Pay](https://devcenter.stone.com.br/stone-v5-apple-pay)
+- [PayPal Orders v2](https://developer.paypal.com/api/orders/v2)
+- [PayPal webhook signature verification](https://developer.paypal.com/api/webhooks/v1/definitions/verify_webhook_signature)
+- [Google Pay Web API](https://developers.google.com/pay/api/web/guides/tutorial)
+- [Apple Pay on the Web — merchant validation](https://developer.apple.com/documentation/applepayontheweb/providing-merchant-validation)
+- [Samsung Pay Web Checkout](https://developer.samsung.com/pay/merchant/web-checkout-sdk/overview.html)
