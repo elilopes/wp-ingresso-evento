@@ -107,7 +107,22 @@ final class WPIE_Gateway_Admin {
         echo '<p><label><input type="checkbox" name="production_certified" value="1" ' . checked(!empty($of['production_certified']), true, false) . '> Homologação/certificação de produção concluída</label></p>';
         echo '<p><label><input type="checkbox" name="enabled" value="1" ' . checked(!empty($of['enabled']), true, false) . '> Habilitar iniciação Celcoin no checkout</label></p>';
         echo '<p><strong>Distribuição financeira:</strong> a API ITP documentada inicia pagamento para um único recebedor. O plugin registra a taxa da plataforma como valor a receber, mas não executa split automático por esta API. Para reter e distribuir a taxa automaticamente, será necessário contratar e integrar um produto de split/liquidação compatível, com aprovação comercial e técnica do parceiro. Não marque a integração como homologada para split sem esse produto.</p>';
-        submit_button(__('Salvar configuração Celcoin Open Finance', 'wp-ingresso-evento')); echo '</form></div>';
+        submit_button(__('Salvar configuração Celcoin Open Finance', 'wp-ingresso-evento')); echo '</form>';
+        $settled_orders = get_posts(['post_type'=>'wpie_order','post_status'=>'publish','numberposts'=>500,'meta_query'=>['relation'=>'AND',['key'=>'_wpie_payment_provider','value'=>'celcoin_itp'],['key'=>'_wpie_order_status','value'=>'paid']]]);
+        $fee_due_total = 0;
+        echo '<hr><h2>Conciliação de taxa da plataforma — Celcoin ITP</h2>';
+        echo '<p>Valores abaixo foram liquidados pelo ITP e estão registrados como taxa da plataforma a receber. O adaptador ITP não executa split; a conciliação/repasse precisa seguir o contrato financeiro da plataforma.</p>';
+        if ($settled_orders) {
+            echo '<table class="widefat striped"><thead><tr><th>Pedido</th><th>Evento</th><th>Valor do evento</th><th>Taxa da plataforma</th><th>Liquidação</th></tr></thead><tbody>';
+            foreach ($settled_orders as $settled_order) {
+                $fee_cents = (int)get_post_meta($settled_order->ID, '_wpie_platform_fee_due_cents', true);
+                $face_cents = (int)get_post_meta($settled_order->ID, '_wpie_organizer_face_value_cents', true);
+                $fee_due_total += $fee_cents;
+                echo '<tr><td>#' . esc_html((string)$settled_order->ID) . '</td><td>' . esc_html(get_the_title((int)get_post_meta($settled_order->ID, '_wpie_event_id', true))) . '</td><td>R$ ' . esc_html(number_format($face_cents/100,2,',','.')) . '</td><td>R$ ' . esc_html(number_format($fee_cents/100,2,',','.')) . '</td><td>' . esc_html((string)get_post_meta($settled_order->ID, '_wpie_celcoin_settled_at', true)) . '</td></tr>';
+            }
+            echo '</tbody><tfoot><tr><th colspan="3">Total de taxa a receber</th><th>R$ ' . esc_html(number_format($fee_due_total/100,2,',','.')) . '</th><th></th></tr></tfoot></table>';
+        } else { echo '<p>Nenhum pedido Celcoin liquidado ainda.</p>'; }
+        echo '</div>';
     }
 
     public function save_admin(): void {
