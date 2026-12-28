@@ -11,10 +11,12 @@
 - [x] Expiração de reserva e liberação do estoque.
 - [x] Integração inicial Mercado Pago Checkout Pro Marketplace 1:1.
 - [x] OAuth individual do organizador e renovação de token.
+- [x] Configuração de recebimento global ou por evento, com herança da conta padrão.
+- [x] Access Token privado e ID da conta recebedora armazenados de forma protegida.
 - [x] Webhook com consulta server-side do pagamento, verificação de pedido/valor/moeda/recebedor.
 - [ ] Homologar OAuth, Checkout Pro, PIX/cartão e split com contas de teste.
 - [ ] Implementar reembolsos, conciliação e trilha de auditoria.
-- [ ] PicPay e outros gateways após confirmar suporte de marketplace/split.
+- [ ] Adaptadores de pagamento para Stripe Connect, Pagar.me, Asaas, PagBank, PicPay e outros gateways, após validar split/marketplace, OAuth/API, webhooks e reembolsos.
 
 ## Ingressos e entrada
 - [x] Emissão de ingresso por unidade após confirmação de pagamento.
