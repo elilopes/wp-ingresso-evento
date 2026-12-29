@@ -79,50 +79,118 @@ final class WPIE_Plugin {
         add_submenu_page('edit.php?post_type=wpie_event', __('Configurações', 'wp-ingresso-evento'), __('Configurações', 'wp-ingresso-evento'), 'manage_options', 'wpie-settings', [$this, 'render_settings']);
     }
     public function register_settings(): void { register_setting('wpie_settings_group', 'wpie_settings', ['sanitize_callback' => [$this, 'sanitize_settings']]); }
-    public function sanitize_settings($input): array {
-        $input = is_array($input) ? $input : [];
-        return ['submission_enabled' => !empty($input['submission_enabled']) ? 1 : 0, 'submission_mode' => (($input['submission_mode'] ?? '') === 'publish') ? 'publish' : 'review',
-            'service_fee_type' => (($input['service_fee_type'] ?? 'percent') === 'fixed') ? 'fixed' : 'percent',
-            'service_fee_value' => max(0, min(100, (float) ($input['service_fee_value'] ?? 0)))];
+    public function default_form_fields(): array {
+        return [
+            ['key'=>'event_title','label'=>'Nome do evento','type'=>'text','section'=>'O evento','required'=>1],
+            ['key'=>'event_type','label'=>'Tipo de evento','type'=>'select','section'=>'O evento','required'=>1,'options'=>"Show\\nTeatro\\nFesta\\nExposição\\nFeira\\nCurso\\nEsporte\\nOutro"],
+            ['key'=>'event_date','label'=>'Data','type'=>'date','section'=>'O evento','required'=>1],
+            ['key'=>'event_time','label'=>'Horário de início','type'=>'time','section'=>'O evento','required'=>0],
+            ['key'=>'event_end_date','label'=>'Até (se tiver mais dias)','type'=>'date','section'=>'O evento','required'=>0],
+            ['key'=>'event_description','label'=>'Sobre o evento','type'=>'textarea','section'=>'O evento','required'=>1],
+            ['key'=>'event_image','label'=>'Foto de divulgação','type'=>'file','section'=>'O evento','required'=>0],
+            ['key'=>'venue','label'=>'Local','type'=>'text','section'=>'Onde e quanto','required'=>1],
+            ['key'=>'address','label'=>'Endereço','type'=>'text','section'=>'Onde e quanto','required'=>0],
+            ['key'=>'neighborhood','label'=>'Bairro','type'=>'text','section'=>'Onde e quanto','required'=>0],
+            ['key'=>'price','label'=>'Preço','type'=>'text','section'=>'Onde e quanto','required'=>0],
+            ['key'=>'free_entry','label'=>'Entrada gratuita','type'=>'checkbox','section'=>'Onde e quanto','required'=>0],
+            ['key'=>'ticket_url','label'=>'Link para comprar ingresso ou se inscrever','type'=>'url','section'=>'Onde e quanto','required'=>0],
+            ['key'=>'producer','label'=>'Produtora ou realizador','type'=>'text','section'=>'Quem produz','required'=>1],
+            ['key'=>'producer_instagram','label'=>'Instagram da produtora','type'=>'text','section'=>'Quem produz','required'=>0],
+            ['key'=>'organizer_name','label'=>'Seu nome','type'=>'text','section'=>'Quem produz','required'=>1],
+            ['key'=>'organizer_email','label'=>'E-mail','type'=>'email','section'=>'Quem produz','required'=>1],
+            ['key'=>'organizer_whatsapp','label'=>'WhatsApp','type'=>'tel','section'=>'Quem produz','required'=>1],
+            ['key'=>'consent_truth','label'=>'Declaro que as informações são verdadeiras, que tenho direito de uso da foto e autorizo a publicação.','type'=>'checkbox','section'=>'Autorizações','required'=>1],
+            ['key'=>'consent_contact','label'=>'Autorizo o uso dos meus dados de contato somente para tratar deste evento.','type'=>'checkbox','section'=>'Autorizações','required'=>1],
+        ];
     }
+    public function get_form_fields(): array {
+        $settings = get_option('wpie_settings', []);
+        return (isset($settings['form_fields']) && is_array($settings['form_fields']) && $settings['form_fields']) ? $settings['form_fields'] : $this->default_form_fields();
+    }
+    public function sanitize_form_fields($fields): array {
+        $allowed = ['text','textarea','email','tel','url','date','time','datetime-local','number','select','checkbox','file']; $clean = [];
+        foreach (is_array($fields) ? array_slice($fields,0,60) : [] as $field) {
+            if (!is_array($field)) continue;
+            $key=sanitize_key($field['key']??''); $label=sanitize_text_field($field['label']??''); $type=sanitize_key($field['type']??'text');
+            if (!$key || !$label || !in_array($type,$allowed,true) || in_array($key,['action','wpie_nonce'],true)) continue;
+            $opts=array_filter(array_map('sanitize_text_field',preg_split('/\\r?\\n/',(string)($field['options']??''))));
+            $clean[]=['key'=>$key,'label'=>$label,'type'=>$type,'section'=>sanitize_text_field($field['section']??''),'required'=>!empty($field['required'])?1:0,'options'=>implode("\\n",$opts)];
+        }
+        $keys=array_column($clean,'key');
+        foreach (['event_title','event_description','event_date','venue','organizer_email'] as $needed) if(!in_array($needed,$keys,true)) foreach($this->default_form_fields() as $d) if($d['key']===$needed)$clean[]=$d;
+        return $clean ?: $this->default_form_fields();
+    }
+    public function sanitize_settings($input): array {
+        $input=is_array($input)?$input:[];
+        return ['submission_enabled'=>!empty($input['submission_enabled'])?1:0,'form_enabled'=>!isset($input['form_enabled'])||!empty($input['form_enabled'])?1:0,
+            'form_fields'=>$this->sanitize_form_fields($input['form_fields']??[]),'submission_mode'=>(($input['submission_mode']??'')==='publish')?'publish':'review',
+            'service_fee_type'=>(($input['service_fee_type']??'percent')==='fixed')?'fixed':'percent','service_fee_value'=>max(0,min(100,(float)($input['service_fee_value']??0)))];
+    }
+    public function render_form_field_row(array $field): void {
+        static $i=0; $name='wpie_settings[form_fields]['.$i++.']';
+        $types=['text'=>'Texto','textarea'=>'Texto longo','email'=>'E-mail','tel'=>'Telefone','url'=>'URL','date'=>'Data','time'=>'Hora','datetime-local'=>'Data e hora','number'=>'Número','select'=>'Lista de opções','checkbox'=>'Caixa de seleção','file'=>'Imagem/arquivo']; ?>
+        <tr><td><input data-name="section" name="<?php echo esc_attr($name); ?>[section]" value="<?php echo esc_attr($field['section']??''); ?>" placeholder="Seção"></td>
+        <td><input data-name="key" name="<?php echo esc_attr($name); ?>[key]" value="<?php echo esc_attr($field['key']??''); ?>" placeholder="campo_personalizado"></td>
+        <td><input data-name="label" name="<?php echo esc_attr($name); ?>[label]" value="<?php echo esc_attr($field['label']??''); ?>" required></td>
+        <td><select data-name="type" name="<?php echo esc_attr($name); ?>[type]"><?php foreach($types as $v=>$l) echo '<option value="'.esc_attr($v).'" '.selected($field['type']??'text',$v,false).'>'.esc_html($l).'</option>'; ?></select></td>
+        <td><textarea data-name="options" name="<?php echo esc_attr($name); ?>[options]" rows="2" placeholder="Uma opção por linha"><?php echo esc_textarea($field['options']??''); ?></textarea></td>
+        <td><input data-name="required" type="checkbox" name="<?php echo esc_attr($name); ?>[required]" value="1" <?php checked(!empty($field['required'])); ?>></td>
+        <td><button type="button" class="button-link wpie-up">↑</button> <button type="button" class="button-link wpie-down">↓</button> <button type="button" class="button-link-delete wpie-remove">Remover</button></td></tr>
+    <?php }
+    public function render_form_builder(array $fields): void { ?>
+        <h2>Construtor do formulário do organizador</h2><p>Adicione campos personalizados, organize as seções, escolha o tipo de campo e marque os campos obrigatórios. Os campos essenciais do evento são mantidos.</p>
+        <table class="widefat striped" id="wpie-fields"><thead><tr><th>Seção</th><th>Chave única</th><th>Rótulo</th><th>Tipo</th><th>Opções (uma por linha)</th><th>Obrigatório</th><th>Ações</th></tr></thead><tbody><?php foreach($fields as $field)$this->render_form_field_row($field); ?></tbody></table>
+        <p><button type="button" class="button" id="wpie-add-field">Adicionar campo personalizado</button></p>
+        <script type="text/template" id="wpie-field-template"><?php $this->render_form_field_row(['key'=>'','label'=>'','type'=>'text','section'=>'Informações adicionais','required'=>0,'options'=>'']); ?></script>
+        <script>(function(){const body=document.querySelector('#wpie-fields tbody'),btn=document.querySelector('#wpie-add-field'),tpl=document.querySelector('#wpie-field-template');if(!body||!btn||!tpl)return;btn.addEventListener('click',()=>{const box=document.createElement('tbody');box.innerHTML=tpl.innerHTML.trim();const row=box.firstElementChild;const n=Date.now();row.querySelectorAll('[data-name]').forEach(el=>el.name='wpie_settings[form_fields]['+n+']['+el.dataset.name+']');body.appendChild(row);});body.addEventListener('click',e=>{const row=e.target.closest('tr');if(!row)return;if(e.target.matches('.wpie-remove'))row.remove();if(e.target.matches('.wpie-up')&&row.previousElementSibling)body.insertBefore(row,row.previousElementSibling);if(e.target.matches('.wpie-down')&&row.nextElementSibling)body.insertBefore(row.nextElementSibling,row);});})();</script>
+    <?php }
     public function render_settings(): void {
         if (!current_user_can('manage_options')) { return; }
         $s = get_option('wpie_settings', ['submission_enabled' => 0, 'submission_mode' => 'review', 'service_fee_type' => 'percent', 'service_fee_value' => 0]); ?>
         <div class="wrap"><h1><?php esc_html_e('WP Ingresso Eventos', 'wp-ingresso-evento'); ?></h1>
         <form method="post" action="options.php"><?php settings_fields('wpie_settings_group'); ?><table class="form-table">
-        <tr><th><?php esc_html_e('Permitir submissão pública', 'wp-ingresso-evento'); ?></th><td><label><input type="checkbox" name="wpie_settings[submission_enabled]" value="1" <?php checked(!empty($s['submission_enabled'])); ?>> <?php esc_html_e('Habilitar formulário público', 'wp-ingresso-evento'); ?></label></td></tr>
-        <tr><th><?php esc_html_e('Publicação de eventos enviados', 'wp-ingresso-evento'); ?></th><td><select name="wpie_settings[submission_mode]"><option value="review" <?php selected($s['submission_mode'], 'review'); ?>><?php esc_html_e('Revisar antes de publicar', 'wp-ingresso-evento'); ?></option><option value="publish" <?php selected($s['submission_mode'], 'publish'); ?>><?php esc_html_e('Publicar automaticamente', 'wp-ingresso-evento'); ?></option></select></td></tr>
+        <tr><th>Cadastro de eventos</th><td><label><input type="checkbox" name="wpie_settings[submission_enabled]" value="1" <?php checked(!empty($s['submission_enabled'])); ?>> Habilitar cadastro pelos organizadores</label></td></tr>
+        <tr><th>Formulário personalizado</th><td><label><input type="checkbox" name="wpie_settings[form_enabled]" value="1" <?php checked(!isset($s['form_enabled']) || !empty($s['form_enabled'])); ?>> Exibir o formulário configurado abaixo</label></td></tr>
+        <tr><th>Publicação dos eventos</th><td><select name="wpie_settings[submission_mode]"><option value="review" <?php selected($s['submission_mode']??'review', 'review'); ?>>Revisar antes de publicar</option><option value="publish" <?php selected($s['submission_mode']??'review', 'publish'); ?>>Publicar automaticamente</option></select></td></tr>
         <tr><th><?php esc_html_e('Taxa de serviço', 'wp-ingresso-evento'); ?></th><td><input type="number" min="0" max="100" step="0.01" name="wpie_settings[service_fee_value]" value="<?php echo esc_attr($s['service_fee_value'] ?? 0); ?>"> <select name="wpie_settings[service_fee_type]"><option value="percent" <?php selected(($s['service_fee_type'] ?? 'percent'), 'percent'); ?>><?php esc_html_e('% sobre o ingresso', 'wp-ingresso-evento'); ?></option><option value="fixed" <?php selected(($s['service_fee_type'] ?? 'percent'), 'fixed'); ?>><?php esc_html_e('Valor fixo em reais', 'wp-ingresso-evento'); ?></option></select><p class="description"><?php esc_html_e('A taxa é adicionada ao preço pago pelo comprador. O valor do ingresso é contabilizado para o organizador; a taxa, para a plataforma.', 'wp-ingresso-evento'); ?></p></td></tr>
-        </table><?php submit_button(); ?></form><p><?php esc_html_e('Shortcodes: [wpie_eventos], [wpie_cadastro_evento] e [wpie_area_usuario].', 'wp-ingresso-evento'); ?></p></div><?php
+        </table><?php $this->render_form_builder($s['form_fields'] ?? $this->default_form_fields()); ?>
+        <hr><h2>Taxa de serviço</h2><table class="form-table"><tr><th><?php esc_html_e('Taxa de serviço', 'wp-ingresso-evento'); ?></th><td><input type="number" min="0" max="100" step="0.01" name="wpie_settings[service_fee_value]" value="<?php echo esc_attr($s['service_fee_value'] ?? 0); ?>"> <select name="wpie_settings[service_fee_type]"><option value="percent" <?php selected(($s['service_fee_type'] ?? 'percent'), 'percent'); ?>>% sobre o ingresso</option><option value="fixed" <?php selected(($s['service_fee_type'] ?? 'percent'), 'fixed'); ?>>Valor fixo em reais</option></select></td></tr></table>
+        <?php submit_button(); ?></form><p><?php esc_html_e('Shortcodes: [wpie_eventos], [wpie_cadastro_evento] e [wpie_area_usuario].', 'wp-ingresso-evento'); ?></p></div><?php
     }
     public function render_submission_form(): string {
-        $s = get_option('wpie_settings', []);
-        if (empty($s['submission_enabled'])) { return current_user_can('manage_options') ? '<p>' . esc_html__('Ative a submissão pública nas configurações do plugin.', 'wp-ingresso-evento') . '</p>' : ''; }
-        wp_enqueue_style('wpie-public'); ob_start(); ?>
-        <form class="wpie-submission" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-        <input type="hidden" name="action" value="wpie_submit_event"><?php wp_nonce_field('wpie_submit_event', 'wpie_nonce'); ?>
-        <p><label><?php esc_html_e('Nome do evento', 'wp-ingresso-evento'); ?><input required maxlength="180" name="event_title"></label></p>
-        <p><label><?php esc_html_e('Descrição', 'wp-ingresso-evento'); ?><textarea required name="event_description" rows="5"></textarea></label></p>
-        <p><label><?php esc_html_e('Data e hora', 'wp-ingresso-evento'); ?><input required type="datetime-local" name="start_at"></label></p>
-        <p><label><?php esc_html_e('Local', 'wp-ingresso-evento'); ?><input required maxlength="180" name="venue"></label></p>
-        <p><label><?php esc_html_e('Endereço', 'wp-ingresso-evento'); ?><input maxlength="255" name="address"></label></p>
-        <p><label><?php esc_html_e('E-mail do responsável', 'wp-ingresso-evento'); ?><input required type="email" name="organizer_email"></label></p>
-        <p><button type="submit"><?php esc_html_e('Enviar evento para cadastro', 'wp-ingresso-evento'); ?></button></p></form><?php
-        return (string) ob_get_clean();
+        $s=get_option('wpie_settings',[]);
+        if(empty($s['submission_enabled']) || (isset($s['form_enabled']) && empty($s['form_enabled']))) return current_user_can('manage_options')?'<p>O cadastro de eventos ou o formulário está desabilitado nas configurações do plugin.</p>':'';
+        wp_enqueue_style('wpie-public');$fields=$this->get_form_fields();ob_start(); ?>
+        <form class="wpie-submission" method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+        <input type="hidden" name="action" value="wpie_submit_event"><?php wp_nonce_field('wpie_submit_event','wpie_nonce'); ?>
+        <?php $section='';foreach($fields as $field):$key=$field['key'];$type=$field['type'];$label=$field['label'];$required=!empty($field['required']);if(($field['section']??'')!==$section){$section=(string)($field['section']??'');if($section!=='')echo '<h3>'.esc_html($section).'</h3>';}$name='wpie_fields['.$key.']';$options=preg_split('/\\r?\\n/',(string)($field['options']??'')); ?>
+        <p class="wpie-field wpie-field-<?php echo esc_attr($type); ?>"><?php if($type==='checkbox'): ?><label><input type="checkbox" name="<?php echo esc_attr($name); ?>" value="1" <?php echo $required?'required':''; ?>> <?php echo esc_html($label); ?></label>
+        <?php else: ?><label><?php echo esc_html($label); ?><?php echo $required?' *':''; ?>
+        <?php if($type==='textarea'): ?><textarea name="<?php echo esc_attr($name); ?>" rows="5" <?php echo $required?'required':''; ?>></textarea>
+        <?php elseif($type==='select'): ?><select name="<?php echo esc_attr($name); ?>" <?php echo $required?'required':''; ?>><option value="">Selecione</option><?php foreach($options as $option){$option=trim($option);if($option!=='')echo '<option value="'.esc_attr($option).'">'.esc_html($option).'</option>';} ?></select>
+        <?php else: ?><input name="<?php echo esc_attr($name); ?>" type="<?php echo esc_attr($type); ?>" <?php echo $type==='file'?'accept="image/jpeg,image/png,image/webp"':''; ?> <?php echo $required?'required':''; ?> <?php echo in_array($type,['text','email','tel','url'],true)?'maxlength="255"':''; ?>><?php endif; ?></label><?php endif; ?></p>
+        <?php endforeach; ?><p><button type="submit"><?php esc_html_e('Enviar evento para cadastro','wp-ingresso-evento'); ?></button></p></form><?php return (string)ob_get_clean();
     }
     public function handle_event_submission(): void {
-        if (!isset($_POST['wpie_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['wpie_nonce'])), 'wpie_submit_event')) { wp_die(esc_html__('Solicitação inválida.', 'wp-ingresso-evento'), 403); }
-        $settings = get_option('wpie_settings', []);
-        if (empty($settings['submission_enabled'])) { wp_die(esc_html__('Cadastro público desabilitado.', 'wp-ingresso-evento'), 403); }
-        $title = sanitize_text_field(wp_unslash($_POST['event_title'] ?? '')); $description = sanitize_textarea_field(wp_unslash($_POST['event_description'] ?? ''));
-        $start = sanitize_text_field(wp_unslash($_POST['start_at'] ?? '')); $venue = sanitize_text_field(wp_unslash($_POST['venue'] ?? ''));
-        $address = sanitize_text_field(wp_unslash($_POST['address'] ?? '')); $email = sanitize_email(wp_unslash($_POST['organizer_email'] ?? ''));
-        if (!$title || !$description || !$start || !$venue || !is_email($email)) { wp_die(esc_html__('Preencha os campos obrigatórios corretamente.', 'wp-ingresso-evento'), 400); }
-        $status = (($settings['submission_mode'] ?? 'review') === 'publish') ? 'publish' : 'pending';
-        $id = wp_insert_post(['post_type' => 'wpie_event', 'post_status' => $status, 'post_title' => $title, 'post_content' => $description, 'post_author' => get_current_user_id()], true);
-        if (is_wp_error($id)) { wp_die(esc_html($id->get_error_message()), 500); }
-        update_post_meta($id, '_wpie_start_at', sanitize_text_field(str_replace('T', ' ', $start)));
-        update_post_meta($id, '_wpie_venue', $venue); update_post_meta($id, '_wpie_address', $address); update_post_meta($id, '_wpie_organizer_email', $email);
-        wp_safe_redirect(add_query_arg('wpie_submission', 'received', wp_get_referer() ?: home_url('/'))); exit;
-    }
-}
+        if(!isset($_POST['wpie_nonce'])||!wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['wpie_nonce'])),'wpie_submit_event'))wp_die(esc_html__('Solicitação inválida.','wp-ingresso-evento'),403);
+        $settings=get_option('wpie_settings',[]);
+        if(empty($settings['submission_enabled'])||(isset($settings['form_enabled'])&&empty($settings['form_enabled'])))wp_die(esc_html__('Cadastro de eventos desabilitado.','wp-ingresso-evento'),403);
+        $fields=$this->get_form_fields();$posted=isset($_POST['wpie_fields'])&&is_array($_POST['wpie_fields'])?wp_unslash($_POST['wpie_fields']):[];$values=[];$uploads=[];
+        foreach($fields as $field){$key=$field['key'];$type=$field['type'];$required=!empty($field['required']);
+            if($type==='file'){if(!empty($_FILES['wpie_fields']['name'][$key])){$file=['name'=>$_FILES['wpie_fields']['name'][$key],'type'=>$_FILES['wpie_fields']['type'][$key],'tmp_name'=>$_FILES['wpie_fields']['tmp_name'][$key],'error'=>$_FILES['wpie_fields']['error'][$key],'size'=>$_FILES['wpie_fields']['size'][$key]];$check=wp_check_filetype_and_ext($file['tmp_name'],$file['name']);if(!in_array($check['type']??'', ['image/jpeg','image/png','image/webp'],true)||$file['size']>8*1024*1024)wp_die(esc_html__('Envie JPG, PNG ou WEBP de até 8 MB.','wp-ingresso-evento'),400);$uploads[$key]=$file;}elseif($required)wp_die(esc_html__('Preencha todos os campos obrigatórios.','wp-ingresso-evento'),400);continue;}
+            $v=$posted[$key]??'';if($type==='checkbox')$v=!empty($v)?'1':'';elseif($type==='textarea')$v=sanitize_textarea_field((string)$v);elseif($type==='email')$v=sanitize_email((string)$v);elseif($type==='url')$v=esc_url_raw((string)$v);else $v=sanitize_text_field((string)$v);
+            if($required&&$v==='')wp_die(esc_html__('Preencha todos os campos obrigatórios.','wp-ingresso-evento'),400);
+            if($type==='email'&&$v!==''&&!is_email($v))wp_die(esc_html__('Informe um e-mail válido.','wp-ingresso-evento'),400);
+            if($type==='url'&&$v!==''&&!wp_http_validate_url($v))wp_die(esc_html__('Informe uma URL válida.','wp-ingresso-evento'),400);$values[$key]=$v;
+        }
+        $title=$values['event_title']??'';$description=$values['event_description']??'';$date=$values['event_date']??'';$time=$values['event_time']??'';$start=$date?($date.' '.($time?:'00:00')):'';$venue=$values['venue']??'';$email=$values['organizer_email']??'';
+        if(!$title||!$description||!$start||!$venue||!is_email($email))wp_die(esc_html__('Os campos essenciais do evento estão incompletos.','wp-ingresso-evento'),400);
+        $status=(($settings['submission_mode']??'review')==='publish')?'publish':'pending';
+        $id=wp_insert_post(['post_type'=>'wpie_event','post_status'=>$status,'post_title'=>$title,'post_content'=>$description,'post_author'=>get_current_user_id()],true);
+        if(is_wp_error($id))wp_die(esc_html($id->get_error_message()),500);
+        update_post_meta($id,'_wpie_start_at',sanitize_text_field($start));update_post_meta($id,'_wpie_venue',$venue);update_post_meta($id,'_wpie_address',$values['address']??'');update_post_meta($id,'_wpie_organizer_email',$email);update_post_meta($id,'_wpie_submission_data',$values);
+        if(!empty($values['event_end_date']))update_post_meta($id,'_wpie_end_at',sanitize_text_field($values['event_end_date']));
+        foreach($uploads as $key=>$file){require_once ABSPATH.'wp-admin/includes/file.php';$upload=wp_handle_upload($file,['test_form'=>false,'mimes'=>['jpg|jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp']]);if(!empty($upload['error'])){wp_delete_post($id,true);wp_die(esc_html($upload['error']),400);}
+            $attachment=wp_insert_attachment(['post_mime_type'=>$upload['type'],'post_title'=>sanitize_file_name($file['name']),'post_status'=>'inherit'],$upload['file'],$id);if(!is_wp_error($attachment)){require_once ABSPATH.'wp-admin/includes/image.php';wp_update_attachment_metadata($attachment,wp_generate_attachment_metadata($attachment,$upload['file']));update_post_meta($id,'_wpie_field_file_'.sanitize_key($key),$attachment);if($key==='event_image')set_post_thumbnail($id,$attachment);}}
+        wp_safe_redirect(add_query_arg('wpie_submission','received',wp_get_referer()?:home_url('/')));exit;
+    }}
