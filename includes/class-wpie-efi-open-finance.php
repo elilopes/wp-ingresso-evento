@@ -61,7 +61,10 @@ final class WPIE_Efi_Open_Finance {
                 CURLOPT_SSLKEY=>$key_path,
                 CURLOPT_SSLKEYTYPE=>'PEM',
             ];
-            if ($password !== '') {\n                if (defined('CURLOPT_SSLCERTPASSWD')) { $options[CURLOPT_SSLCERTPASSWD] = $password; }\n                if (defined('CURLOPT_SSLKEYPASSWD')) { $options[CURLOPT_SSLKEYPASSWD] = $password; }\n            }
+            if ($password !== '') {
+                if (defined('CURLOPT_SSLCERTPASSWD')) { $options[CURLOPT_SSLCERTPASSWD] = $password; }
+                if (defined('CURLOPT_SSLKEYPASSWD')) { $options[CURLOPT_SSLKEYPASSWD] = $password; }
+            }
             if ($body !== null) { $options[CURLOPT_POSTFIELDS] = $body; }
             curl_setopt_array($handle, $options);
             $response_body = curl_exec($handle);
