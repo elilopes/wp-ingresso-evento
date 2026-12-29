@@ -46,6 +46,7 @@ final class WPIE_Commerce {
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $table = $wpdb->prefix . 'wpie_inventory';
         $discount_table = $wpdb->prefix . 'wpie_discount_inventory';
+        $table_reservations = $wpdb->prefix . 'wpie_table_reservations';
         $charset = $wpdb->get_charset_collate();
         dbDelta("CREATE TABLE {$table} (
             event_id bigint(20) unsigned NOT NULL,
@@ -63,14 +64,26 @@ final class WPIE_Commerce {
             reserved int(10) unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (event_id,code_key)
         ) {$charset};");
-        update_option('wpie_db_version', '1.1.0');
+        dbDelta("CREATE TABLE {$table_reservations} (
+            event_id bigint(20) unsigned NOT NULL,
+            table_number smallint(5) unsigned NOT NULL,
+            order_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            status varchar(16) NOT NULL DEFAULT 'released',
+            expires_at bigint(20) unsigned NOT NULL DEFAULT 0,
+            created_at datetime NOT NULL,
+            updated_at datetime NOT NULL,
+            PRIMARY KEY  (event_id,table_number),
+            KEY order_id (order_id),
+            KEY status_expires (status,expires_at)
+        ) {$charset};");
+        update_option('wpie_db_version', '1.2.0');
         if (!wp_next_scheduled('wpie_expire_orders')) {
             wp_schedule_event(time() + 300, 'hourly', 'wpie_expire_orders');
         }
     }
 
     public function maybe_upgrade(): void {
-        if (get_option('wpie_db_version') !== '1.1.0') {
+        if (get_option('wpie_db_version') !== '1.2.0') {
             self::activate();
             $events=get_posts(['post_type'=>'wpie_event','post_status'=>'any','numberposts'=>-1]);
             foreach ($events as $event) { $sectors=get_post_meta($event->ID,self::SECTOR_META,true); if (is_array($sectors) && $sectors) { $this->sync_inventory($event->ID,$sectors); } }
@@ -397,9 +410,20 @@ final class WPIE_Commerce {
             }
             $table_cells = array_filter($cells, static fn($kind) => $kind === 'table');
         }
+        global $wpdb;
+        $reservation_table = $wpdb->prefix . 'wpie_table_reservations';
+        $table_states = $wpdb->get_results($wpdb->prepare(
+            "SELECT table_number,status,expires_at FROM {$reservation_table} WHERE event_id=%d AND (status='sold' OR (status='reserved' AND expires_at>=%d))",
+            $event_id, time()
+        ), ARRAY_A);
+        $unavailable_tables = [];
+        foreach ((array)$table_states as $state) {
+            $number = (int)$state['table_number'];
+            if ($number > 0) { $unavailable_tables[$number] = $state['status']; }
+        }
         ob_start();
         echo '<section class="wpie-public-seating-map" aria-labelledby="wpie-public-map-title">';
-        echo '<style>.wpie-public-seating-map{margin:2rem 0;padding:1.25rem;border:1px solid #d1d5db;border-radius:12px;background:#fff}.wpie-public-map-description{color:#475569}.wpie-public-map-scroll{max-width:100%;overflow-x:auto;padding:12px;background:#f1f5f9;border-radius:8px}.wpie-public-map-grid{display:grid;gap:6px;min-width:max-content}.wpie-public-map-cell{display:flex;align-items:center;justify-content:center;min-width:34px;min-height:38px;padding:2px;border:1px solid #cbd5e1;border-radius:5px;background:#fff;font-size:10px}.wpie-public-map-cell.is-table{min-height:42px;border:2px solid #60a5fa;border-radius:50%;background:#dbeafe;color:#1e3a8a;font-weight:700;cursor:pointer}.wpie-public-map-cell.is-table:hover{background:#bfdbfe}.wpie-public-map-cell.is-table[aria-pressed=true]{background:#1d4ed8;border-color:#1e40af;color:#fff;box-shadow:0 0 0 3px #bfdbfe}.wpie-public-map-cell.is-table:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}.wpie-public-map-cell.is-stage{background:#334155;border-color:#1e293b;color:#fff}.wpie-public-map-cell.is-dance{background:#fce7f3;border-color:#ec4899;color:#9d174d}.wpie-public-map-legend{display:flex;flex-wrap:wrap;gap:1rem;margin-top:12px}.wpie-public-map-legend span{display:inline-flex;align-items:center;gap:6px;font-size:.9rem}.wpie-public-map-legend i{display:inline-block;width:14px;height:14px;border:1px solid #94a3b8;border-radius:3px;background:#fff}.wpie-public-map-legend i.is-table{border:2px solid #60a5fa;border-radius:50%;background:#dbeafe}.wpie-public-map-legend i.is-stage{background:#334155}.wpie-public-map-legend i.is-dance{background:#fce7f3;border-color:#ec4899}</style>';
+        echo '<style>.wpie-public-seating-map{margin:2rem 0;padding:1.25rem;border:1px solid #d1d5db;border-radius:12px;background:#fff}.wpie-public-map-description{color:#475569}.wpie-public-map-scroll{max-width:100%;overflow-x:auto;padding:12px;background:#f1f5f9;border-radius:8px}.wpie-public-map-grid{display:grid;gap:6px;min-width:max-content}.wpie-public-map-cell{display:flex;align-items:center;justify-content:center;min-width:34px;min-height:38px;padding:2px;border:1px solid #cbd5e1;border-radius:5px;background:#fff;font-size:10px}.wpie-public-map-cell.is-table{min-height:42px;border:2px solid #60a5fa;border-radius:50%;background:#dbeafe;color:#1e3a8a;font-weight:700;cursor:pointer}.wpie-public-map-cell.is-table:hover{background:#bfdbfe}.wpie-public-map-cell.is-table[aria-pressed=true]{background:#1d4ed8;border-color:#1e40af;color:#fff;box-shadow:0 0 0 3px #bfdbfe}.wpie-public-map-cell.is-table.is-reserved,.wpie-public-map-cell.is-table:disabled{background:#fef3c7;border-color:#f59e0b;color:#92400e;cursor:not-allowed;opacity:.9}.wpie-public-map-cell.is-table.is-sold{background:#e2e8f0;border-color:#94a3b8;color:#475569;text-decoration:line-through;cursor:not-allowed}.wpie-public-map-cell.is-table:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}.wpie-public-map-cell.is-stage{background:#334155;border-color:#1e293b;color:#fff}.wpie-public-map-cell.is-dance{background:#fce7f3;border-color:#ec4899;color:#9d174d}.wpie-public-map-legend{display:flex;flex-wrap:wrap;gap:1rem;margin-top:12px}.wpie-public-map-legend span{display:inline-flex;align-items:center;gap:6px;font-size:.9rem}.wpie-public-map-legend i{display:inline-block;width:14px;height:14px;border:1px solid #94a3b8;border-radius:3px;background:#fff}.wpie-public-map-legend i.is-table{border:2px solid #60a5fa;border-radius:50%;background:#dbeafe}.wpie-public-map-legend i.is-stage{background:#334155}.wpie-public-map-legend i.is-dance{background:#fce7f3;border-color:#ec4899}</style>';
         echo '<h2 id="wpie-public-map-title">' . esc_html__('Mapa de mesas', 'wp-ingresso-evento') . '</h2>';
         if (!$table_cells) {
             echo '<p>' . esc_html__('A disposição do salão ainda não possui mesas configuradas. A organização deve configurar o mapa no painel do evento.', 'wp-ingresso-evento') . '</p>';
@@ -413,7 +437,11 @@ final class WPIE_Commerce {
                     $class = $kind === 'table' ? 'is-table' : ($kind === 'stage' ? 'is-stage' : ($kind === 'dance' ? 'is-dance' : 'is-empty'));
                     if ($kind === 'table') {
                         $table_number++;
-                        echo '<button type="button" class="wpie-public-map-cell is-table" data-table-number="' . esc_attr($table_number) . '" aria-pressed="false" aria-label="' . esc_attr(sprintf(__('Selecionar mesa %d', 'wp-ingresso-evento'), $table_number)) . '">' . esc_html((string)$table_number) . '</button>';
+                        $table_state = $unavailable_tables[$table_number] ?? '';
+                        $is_unavailable = $table_state !== '';
+                        $state_class = $table_state === 'sold' ? ' is-sold' : ($table_state === 'reserved' ? ' is-reserved' : '');
+                        $state_label = $table_state === 'sold' ? __('vendida', 'wp-ingresso-evento') : ($table_state === 'reserved' ? __('reservada temporariamente', 'wp-ingresso-evento') : __('disponível', 'wp-ingresso-evento'));
+                        echo '<button type="button" class="wpie-public-map-cell is-table' . esc_attr($state_class) . '" data-table-number="' . esc_attr($table_number) . '" aria-pressed="false" aria-label="' . esc_attr(sprintf(__('Mesa %1$d: %2$s', 'wp-ingresso-evento'), $table_number, $state_label)) . '"' . disabled($is_unavailable, true, false) . '>' . esc_html((string)$table_number) . '</button>';
                     } else {
                         $symbol = $kind === 'stage' ? esc_html__('PALCO', 'wp-ingresso-evento') : ($kind === 'dance' ? esc_html__('PISTA', 'wp-ingresso-evento') : '');
                         echo '<span class="wpie-public-map-cell ' . esc_attr($class) . '">' . esc_html($symbol) . '</span>';
@@ -421,8 +449,8 @@ final class WPIE_Commerce {
                 }
             }
             echo '</div></div><p class="wpie-selected-tables" aria-live="polite">' . esc_html__('Mesas selecionadas:', 'wp-ingresso-evento') . ' <strong data-selected-table-label>' . esc_html__('Nenhuma', 'wp-ingresso-evento') . '</strong></p>';
-            echo '<div class="wpie-public-map-legend"><span><i class="is-table"></i>' . esc_html__('Mesa disponível', 'wp-ingresso-evento') . '</span><span><i class="is-stage"></i>' . esc_html__('Palco', 'wp-ingresso-evento') . '</span><span><i class="is-dance"></i>' . esc_html__('Pista', 'wp-ingresso-evento') . '</span></div>';
-            echo '<script>(function(){const map=document.currentScript&&document.currentScript.closest(".wpie-public-seating-map");if(!map||map.dataset.selectionReady)return;map.dataset.selectionReady="1";const selected=new Set();const label=map.querySelector("[data-selected-table-label]");const update=()=>{const values=Array.from(selected).sort((a,b)=>a-b);if(label)label.textContent=values.length?values.map(n=>"Mesa "+n).join(", "):"Nenhuma";const form=document.querySelector(".wpie-buy-form");const field=form&&form.querySelector("[name=selected_tables]");if(field)field.value=JSON.stringify(values);};map.addEventListener("click",event=>{const button=event.target.closest("[data-table-number]");if(!button)return;const number=Number(button.dataset.tableNumber);if(selected.has(number)){selected.delete(number);button.setAttribute("aria-pressed","false");}else{selected.add(number);button.setAttribute("aria-pressed","true");}update();});const form=document.querySelector(".wpie-buy-form");if(form){form.addEventListener("submit",event=>{const field=form.querySelector("[name=selected_tables]");if(field)field.value=JSON.stringify(Array.from(selected).sort((a,b)=>a-b));});}update();})();</script>';
+            echo '<div class="wpie-public-map-legend"><span><i class="is-table"></i>' . esc_html__('Mesa disponível', 'wp-ingresso-evento') . '</span><span>' . esc_html__('Amarelo: reserva temporária', 'wp-ingresso-evento') . '</span><span>' . esc_html__('Cinza: mesa vendida', 'wp-ingresso-evento') . '</span><span><i class="is-stage"></i>' . esc_html__('Palco', 'wp-ingresso-evento') . '</span><span><i class="is-dance"></i>' . esc_html__('Pista', 'wp-ingresso-evento') . '</span></div>';
+            echo '<script>(function(){const map=document.currentScript&&document.currentScript.closest(".wpie-public-seating-map");if(!map||map.dataset.selectionReady)return;map.dataset.selectionReady="1";const selected=new Set();const label=map.querySelector("[data-selected-table-label]");const update=()=>{const values=Array.from(selected).sort((a,b)=>a-b);if(label)label.textContent=values.length?values.map(n=>"Mesa "+n).join(", "):"Nenhuma";const form=document.querySelector(".wpie-buy-form");const field=form&&form.querySelector("[name=selected_tables]");if(field)field.value=JSON.stringify(values);};map.addEventListener("click",event=>{const button=event.target.closest("[data-table-number]");if(!button||button.disabled)return;const number=Number(button.dataset.tableNumber);if(selected.has(number)){selected.delete(number);button.setAttribute("aria-pressed","false");}else{selected.add(number);button.setAttribute("aria-pressed","true");}update();});const form=document.querySelector(".wpie-buy-form");if(form){form.addEventListener("submit",event=>{const field=form.querySelector("[name=selected_tables]");if(field)field.value=JSON.stringify(Array.from(selected).sort((a,b)=>a-b));});}update();})();</script>';
         }
         echo '</section>';
         return (string) ob_get_clean();
@@ -712,6 +740,13 @@ final class WPIE_Commerce {
             wp_update_post(['ID'=>$order_id,'post_status'=>'trash']);
             wp_die(esc_html__('A quantidade selecionada não está mais disponível. Atualize a página e tente novamente.', 'wp-ingresso-evento'), 409);
         }
+        if ($selected_tables && !$this->reserve_table_numbers($event_id, $order_id, $selected_tables, (int)get_post_meta($order_id, '_wpie_expires_at', true))) {
+            $this->release_inventory($event_id, $items, $order_id);
+            if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); }
+            update_post_meta($order_id, '_wpie_order_status', 'failed');
+            wp_die(esc_html__('Uma ou mais mesas foram reservadas ou vendidas por outra pessoa. Atualize o mapa e selecione outras mesas.', 'wp-ingresso-evento'), 409);
+        }
+        if ($selected_tables) { update_post_meta($order_id, '_wpie_table_reservation_version', '1'); }
         if ($face_total + $fee_total === 0) {
             $this->mark_order_paid($order_id, 'free');
             wp_safe_redirect(add_query_arg('wpie_order','free',get_permalink($event_id))); exit;
@@ -726,7 +761,7 @@ final class WPIE_Commerce {
             $pix = (array)($profiles['mercadopago'] ?? []);
             $pix_key = trim((string)($pix['pix_key'] ?? '')); $pix_name = trim((string)($pix['pix_name'] ?? '')); $pix_city = trim((string)($pix['pix_city'] ?? ''));
             if ($pix_key === '' || $pix_name === '' || $pix_city === '') {
-                $this->release_inventory($event_id,$items); if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id,$discount_code_key,$discounted_quantity); }
+                $this->release_inventory($event_id,$items,$order_id); if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id,$discount_code_key,$discounted_quantity); }
                 update_post_meta($order_id,'_wpie_order_status','failed'); wp_die(esc_html__('O organizador ainda não cadastrou chave Pix, nome do titular e cidade na aba Recebimentos.', 'wp-ingresso-evento'), 409);
             }
             $payload = $this->build_static_pix_payload($pix_key, $pix_name, $pix_city, ($face_total + $fee_total) / 100, 'WP' . $order_id);
@@ -745,7 +780,7 @@ final class WPIE_Commerce {
             $buyer_cpf = sanitize_text_field(wp_unslash($_POST['buyer_cpf'] ?? ''));
             $itp_url = WPIE_Celcoin_ITP::create_payment($order_id, $buyer_cpf, $receiver, $face_total + $fee_total);
             if (is_wp_error($itp_url)) {
-                $this->release_inventory($event_id, $items);
+                $this->release_inventory($event_id, $items, $order_id);
                 if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); }
                 update_post_meta($order_id, '_wpie_order_status', 'failed');
                 wp_die(esc_html($itp_url->get_error_message()), 502);
@@ -843,7 +878,7 @@ final class WPIE_Commerce {
         }
         $organizer_token = $this->get_organizer_token((int)$event->post_author, $event_id);
         if (!$organizer_token) {
-            $this->release_inventory($event_id,$items);
+            $this->release_inventory($event_id,$items,$order_id);
             if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id,$discount_code_key,$discounted_quantity); }
             update_post_meta($order_id,'_wpie_order_status','failed');
             wp_die(esc_html__('O organizador ainda não conectou a conta Mercado Pago. Entre em contato com o organizador.', 'wp-ingresso-evento'), 409);
@@ -879,7 +914,7 @@ final class WPIE_Commerce {
                 if ($claimed===1) {
                     $event_id=(int)get_post_meta($order->ID,'_wpie_event_id',true);
                     $items=get_post_meta($order->ID,'_wpie_items',true);
-                    $this->release_inventory($event_id,(array)$items);
+                    $this->release_inventory($event_id,(array)$items,$order->ID);
                     $discount_quantity=(int)get_post_meta($order->ID,'_wpie_discount_quantity',true);
                     $discount_key=(string)get_post_meta($order->ID,'_wpie_discount_code_key',true);
                     if ($discount_quantity>0 && $discount_key!=='') { $this->release_discount_inventory($event_id,$discount_key,$discount_quantity); }
@@ -909,6 +944,74 @@ final class WPIE_Commerce {
         $wpdb->query($wpdb->prepare("UPDATE {$table} SET reserved=GREATEST(0,reserved-%d) WHERE event_id=%d AND code_key=%s", $quantity, $event_id, $code_key));
     }
 
+    /**
+     * Atomically reserve the selected numbered tables. The unique event/table key
+     * serializes concurrent checkouts; an active reservation or a sold table cannot
+     * be claimed by another order.
+     */
+    private function reserve_table_numbers(int $event_id, int $order_id, array $numbers, int $expires_at): bool {
+        global $wpdb;
+        $table = $wpdb->prefix . 'wpie_table_reservations';
+        $html = $this->render_public_seating_map($event_id);
+        preg_match_all('/data-table-number="([0-9]+)"/', $html, $matches);
+        $valid = array_map('intval', $matches[1] ?? []);
+        $numbers = array_values(array_unique(array_map('absint', $numbers)));
+        if (!$numbers || count($numbers) !== count($valid ? array_intersect($numbers, $valid) : [])) { return false; }
+        $now = current_time('mysql', true);
+        $reserved = [];
+        foreach ($numbers as $number) {
+            $wpdb->query($wpdb->prepare(
+                "INSERT INTO {$table} (event_id,table_number,order_id,status,expires_at,created_at,updated_at)
+                 VALUES (%d,%d,%d,'reserved',%d,%s,%s)
+                 ON DUPLICATE KEY UPDATE
+                    order_id=IF(status='released' OR (status='reserved' AND expires_at<%d),VALUES(order_id),order_id),
+                    status=IF(status='released' OR (status='reserved' AND expires_at<%d),'reserved',status),
+                    expires_at=IF(status='released' OR (status='reserved' AND expires_at<%d),VALUES(expires_at),expires_at),
+                    updated_at=IF(status='released' OR (status='reserved' AND expires_at<%d),VALUES(updated_at),updated_at)",
+                $event_id, $number, $order_id, $expires_at, $now, $now, time(), time(), time(), time()
+            ));
+            $owner = (int)$wpdb->get_var($wpdb->prepare(
+                "SELECT order_id FROM {$table} WHERE event_id=%d AND table_number=%d AND status='reserved'",
+                $event_id, $number
+            ));
+            if ($owner !== $order_id) {
+                if ($reserved) {
+                    $ids = implode(',', array_map('absint', $reserved));
+                    $wpdb->query($wpdb->prepare(
+                        "UPDATE {$table} SET status='released',order_id=0,expires_at=0,updated_at=%s WHERE event_id=%d AND order_id=%d AND table_number IN ({$ids}) AND status='reserved'",
+                        $now, $event_id, $order_id
+                    ));
+                }
+                return false;
+            }
+            $reserved[] = $number;
+        }
+        return true;
+    }
+
+    private function release_table_reservations(int $order_id): void {
+        global $wpdb;
+        $table = $wpdb->prefix . 'wpie_table_reservations';
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$table} SET status='released',order_id=0,expires_at=0,updated_at=%s WHERE order_id=%d AND status='reserved'",
+            current_time('mysql', true), $order_id
+        ));
+    }
+
+    private function confirm_table_reservations(int $order_id): bool {
+        global $wpdb;
+        $table = $wpdb->prefix . 'wpie_table_reservations';
+        $numbers = get_post_meta($order_id, '_wpie_selected_tables', true);
+        $numbers = is_array($numbers) ? array_values(array_unique(array_map('absint', $numbers))) : [];
+        if (!$numbers) { return true; }
+        $event_id = (int)get_post_meta($order_id, '_wpie_event_id', true);
+        $count = (int)$wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$table} WHERE event_id=%d AND order_id=%d AND status='reserved' AND expires_at>=%d",
+            $event_id, $order_id, time()
+        ));
+        return $count === count($numbers);
+    }
+
     private function reserve_inventory(int $event_id, array $items): bool {
         global $wpdb; $table=$wpdb->prefix.'wpie_inventory'; $reserved=[];
         foreach ($items as $item) {
@@ -926,9 +1029,16 @@ final class WPIE_Commerce {
         return true;
     }
 
-    private function release_inventory(int $event_id,array $items): void {
-        global $wpdb; $table=$wpdb->prefix.'wpie_inventory';
-        foreach ($items as $item) { $wpdb->query($wpdb->prepare("UPDATE {$table} SET reserved=GREATEST(0,reserved-%d) WHERE event_id=%d AND sector_key=%s",(int)$item['quantity'],$event_id,$item['sector_key'])); }
+    private function release_inventory(int $event_id, array $items, int $order_id = 0): void {
+        global $wpdb;
+        $table = $wpdb->prefix . 'wpie_inventory';
+        foreach ($items as $item) {
+            $wpdb->query($wpdb->prepare(
+                "UPDATE {$table} SET reserved=GREATEST(0,reserved-%d) WHERE event_id=%d AND sector_key=%s",
+                (int)$item['quantity'], $event_id, $item['sector_key']
+            ));
+        }
+        if ($order_id > 0) { $this->release_table_reservations($order_id); }
     }
 
     private function create_mp_preference(int $order_id, WP_Post $event, array $items, int $face_total, int $fee_total, string $seller_token) {
@@ -972,6 +1082,15 @@ final class WPIE_Commerce {
     public function mark_order_paid(int $order_id,string $payment_id): void {
         global $wpdb;
         // Compare-and-set makes repeated webhooks idempotent across concurrent requests.
+        if (get_post_meta($order_id, '_wpie_table_reservation_version', true) === '1' && !$this->confirm_table_reservations($order_id)) {
+            $late = $wpdb->update($wpdb->postmeta, ['meta_value'=>'paid_after_expiry_review'], ['post_id'=>$order_id,'meta_key'=>'_wpie_order_status','meta_value'=>'pending'], ['%s'], ['%d','%s','%s']);
+            if ($late === 1) {
+                update_post_meta($order_id, '_wpie_late_payment_id', $payment_id);
+                update_post_meta($order_id, '_wpie_table_reservation_error', 'reservation_missing_or_expired');
+                wp_mail(get_option('admin_email'), __('Pagamento recebido sem reserva válida de mesa - WP Ingresso Eventos', 'wp-ingresso-evento'), sprintf(__('O pedido %1$d foi pago, mas a reserva exclusiva de uma ou mais mesas não estava mais válida. Nenhuma mesa foi confirmada nem ingresso emitido automaticamente. Verifique a transação e providencie reembolso ou solução manual.', 'wp-ingresso-evento'), $order_id));
+            }
+            return;
+        }
         $claimed=$wpdb->update($wpdb->postmeta,['meta_value'=>'paid'],['post_id'=>$order_id,'meta_key'=>'_wpie_order_status','meta_value'=>'pending'],['%s'],['%d','%s','%s']);
         if ($claimed !== 1) { if (get_post_meta($order_id,'_wpie_order_status',true)==='paid') { $this->ensure_tickets_issued($order_id); } return; }
         $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
@@ -979,6 +1098,17 @@ final class WPIE_Commerce {
         $table=$wpdb->prefix.'wpie_inventory';
         foreach ((array)$items as $item) {
             $wpdb->query($wpdb->prepare("UPDATE {$table} SET reserved=GREATEST(0,reserved-%d),sold=sold+%d WHERE event_id=%d AND sector_key=%s",(int)$item['quantity'],(int)$item['quantity'],$event_id,$item['sector_key']));
+        }
+        if (get_post_meta($order_id, '_wpie_table_reservation_version', true) === '1') {
+            $table_reservations = $wpdb->prefix . 'wpie_table_reservations';
+            $selected = get_post_meta($order_id, '_wpie_selected_tables', true);
+            $selected = is_array($selected) ? array_values(array_unique(array_map('absint', $selected))) : [];
+            foreach ($selected as $number) {
+                $wpdb->query($wpdb->prepare(
+                    "UPDATE {$table_reservations} SET status='sold',updated_at=%s WHERE event_id=%d AND table_number=%d AND order_id=%d AND status='reserved'",
+                    current_time('mysql', true), $event_id, $number, $order_id
+                ));
+            }
         }
         update_post_meta($order_id,'_wpie_order_status','paid');
         update_post_meta($order_id,'_wpie_payment_id',$payment_id);
