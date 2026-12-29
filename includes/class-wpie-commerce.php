@@ -356,6 +356,27 @@ final class WPIE_Commerce {
             }
             echo '<p>' . esc_html(sprintf(__('Pedido #%d', 'wp-ingresso-evento'), $efi_of_order_id)) . '</p></section>';
         }
+        $trio_order_id = absint($_GET['wpie_trio_order'] ?? 0);
+        if ($trio_order_id && (int)get_post_meta($trio_order_id, '_wpie_event_id', true) === $event_id &&
+            (int)get_post_field('post_author', $trio_order_id) === get_current_user_id() &&
+            get_post_meta($trio_order_id, '_wpie_payment_provider', true) === 'trio') {
+            $trio_status = (string)get_post_meta($trio_order_id, '_wpie_order_status', true);
+            echo '<section class="wpie-manual-payment"><h2>' . esc_html__('Pagamento Pix — Trio', 'wp-ingresso-evento') . '</h2>';
+            if ($trio_status === 'paid') {
+                echo '<p>' . esc_html__('Pagamento confirmado pela Trio. Seus ingressos estão disponíveis em Meus ingressos.', 'wp-ingresso-evento') . '</p>';
+            } elseif ($trio_status === 'paid_after_expiry_review') {
+                echo '<p>' . esc_html__('O Pix foi liquidado após a expiração da reserva. O pedido está em revisão e nenhum ingresso foi emitido automaticamente.', 'wp-ingresso-evento') . '</p>';
+            } elseif ($trio_status === 'pending') {
+                $trio_payload = (string)get_post_meta($trio_order_id, '_wpie_trio_pix_hash', true);
+                $trio_qr = $trio_payload ? $this->qr_data_uri($trio_payload) : '';
+                echo '<p>' . esc_html__('Escaneie o QR Code ou copie o Pix Copia e Cola. Não faça outro pagamento para este pedido. A confirmação será automática após a liquidação na Trio.', 'wp-ingresso-evento') . '</p>';
+                if ($trio_qr) { echo '<img alt="' . esc_attr__('QR Code Pix Trio', 'wp-ingresso-evento') . '" src="' . esc_attr($trio_qr) . '" style="max-width:280px;height:auto">'; }
+                echo '<textarea readonly rows="4" style="width:100%">' . esc_textarea($trio_payload) . '</textarea>';
+            } else {
+                echo '<p>' . esc_html__('Este pedido não está mais aguardando pagamento. Consulte a área Meus ingressos ou entre em contato com a organização.', 'wp-ingresso-evento') . '</p>';
+            }
+            echo '<p>' . esc_html(sprintf(__('Pedido #%d', 'wp-ingresso-evento'), $trio_order_id)) . '</p></section>';
+        }
         $openpix_order_id = absint($_GET['wpie_openpix_order'] ?? 0);
         if ($openpix_order_id && (int)get_post_meta($openpix_order_id,'_wpie_event_id',true)===$event_id && (int)get_post_field('post_author',$openpix_order_id)===get_current_user_id() && get_post_meta($openpix_order_id,'_wpie_payment_provider',true)==='openpix' && get_post_meta($openpix_order_id,'_wpie_order_status',true)==='pending') {
             $payload = (string)get_post_meta($openpix_order_id,'_wpie_openpix_brcode',true);
