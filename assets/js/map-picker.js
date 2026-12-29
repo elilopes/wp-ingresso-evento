@@ -6,6 +6,7 @@
     const openButton = root.querySelector('.wpie-map-open');
     const closeButton = root.querySelector('.wpie-map-close');
     const status = root.querySelector('.wpie-map-status');
+    const locateButton = root.querySelector('.wpie-map-locate');
     const addressInput = root.querySelector('input[name="wpie_fields[address]"]');
     if (!dialog || !mapNode || !openButton || !addressInput || !window.L) return;
     let map = null, marker = null, requestNumber = 0, lastLookupAt = 0, lookupTimer = null, queuedPoint = null;
@@ -76,22 +77,28 @@
         }).addTo(map);
         map.on('click', function (event) { addMarker(event.latlng); });
       }
-      window.setTimeout(function () {
-        map.invalidateSize();
-        if (navigator.geolocation) {
-          navigator.geolocation.getCurrentPosition(function (position) {
-            if (!dialog.open) return;
-            map.setView([position.coords.latitude, position.coords.longitude], 15);
-          }, function () {}, { enableHighAccuracy: true, timeout: 6000, maximumAge: 300000 });
-        }
-      }, 100);
+      window.setTimeout(function () { map.invalidateSize(); }, 100);
     }
     openButton.addEventListener('click', openMap);
+    if (locateButton) locateButton.addEventListener('click', function () {
+      if (!navigator.geolocation) { setStatus('A localização não está disponível neste navegador.', false); return; }
+      setStatus('Obtendo sua localização…', true);
+      navigator.geolocation.getCurrentPosition(function (position) {
+        const point = [position.coords.latitude, position.coords.longitude];
+        map.setView(point, 16);
+        setStatus('Agora clique no ponto exato do evento.', false);
+      }, function () { setStatus('Não foi possível acessar sua localização. Você ainda pode navegar pelo mapa manualmente.', false); }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 });
+    });
     closeButton.addEventListener('click', function () { if (dialog.open) dialog.close(); else dialog.removeAttribute('open'); });
     dialog.addEventListener('click', function (event) {
       if (event.target === dialog) dialog.close();
     });
-    dialog.addEventListener('close', function () { requestNumber++; });
+    dialog.addEventListener('close', function () {
+      requestNumber++;
+      if (lookupTimer) window.clearTimeout(lookupTimer);
+      lookupTimer = null;
+      queuedPoint = null;
+    });
   }
   document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('.wpie-address-picker').forEach(initPicker);
