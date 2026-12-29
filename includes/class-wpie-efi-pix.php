@@ -34,7 +34,7 @@ final class WPIE_Efi_Pix {
             'clientSecret' => (string)$profile['efi_client_secret'],
             'certificate' => base64_encode($certificate),
             'pwdCertificate' => (string)($profile['efi_certificate_password'] ?? ''),
-            'sandbox' => (($profile['efi_environment'] ?? 'sandbox') !== 'production'),
+            'sandbox' => ((get_option('wpie_gateway_admin', [])['efi']['environment'] ?? 'sandbox') !== 'production'),
             'debug' => false,
             'cache' => true,
             'timeout' => 25,
@@ -72,6 +72,9 @@ final class WPIE_Efi_Pix {
         ];
         try {
             $api = new \\Efi\\EfiPay($options);
+            $webhook_url = rest_url('wpie/v1/efi-webhook');
+            if (wp_parse_url($webhook_url, PHP_URL_SCHEME) !== 'https') { return new WP_Error('wpie_efi_webhook_https', 'A URL do site precisa usar HTTPS para cadastrar o webhook Efí.'); }
+            $api->pixConfigWebhook(['chave'=>(string)$profile['efi_pix_key']], ['webhookUrl'=>$webhook_url]);
             $charge = $api->pixCreateCharge(['txid'=>$txid], $body);
             if (empty($charge['loc']['id']) || empty($charge['txid'])) {
                 return new WP_Error('wpie_efi_charge_invalid', 'A Efí não retornou uma cobrança Pix válida.');
@@ -85,7 +88,8 @@ final class WPIE_Efi_Pix {
             update_post_meta($order_id, '_wpie_efi_loc_id', absint($charge['loc']['id']));
             update_post_meta($order_id, '_wpie_efi_pix_copy_paste', sanitize_text_field((string)$qr['qrcode']));
             update_post_meta($order_id, '_wpie_efi_user_id', $user_id);
-            update_post_meta($order_id, '_wpie_efi_environment', ($profile['efi_environment'] ?? 'sandbox') === 'production' ? 'production' : 'sandbox');
+            $admin_settings = get_option('wpie_gateway_admin', []);
+            update_post_meta($order_id, '_wpie_efi_environment', (($admin_settings['efi']['environment'] ?? 'sandbox') === 'production') ? 'production' : 'sandbox');
             return ['txid'=>$txid, 'qrcode'=>(string)$qr['qrcode'], 'imagemQrcode'=>(string)($qr['imagemQrcode'] ?? '')];
         } catch (\\Throwable $e) {
             error_log('WPIE Efí charge error: ' . $e->getMessage());
