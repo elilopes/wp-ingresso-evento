@@ -87,6 +87,38 @@ final class WPIE_Commerce {
             self::activate();
             $events=get_posts(['post_type'=>'wpie_event','post_status'=>'any','numberposts'=>-1]);
             foreach ($events as $event) { $sectors=get_post_meta($event->ID,self::SECTOR_META,true); if (is_array($sectors) && $sectors) { $this->sync_inventory($event->ID,$sectors); } }
+            $this->migrate_legacy_table_reservations();
+        }
+    }
+
+    /**
+     * Preserve table selections from pending orders created before exclusive
+     * reservations were introduced. Conflicting legacy orders remain unpaid and
+     * are routed to manual review if a provider later reports settlement.
+     */
+    private function migrate_legacy_table_reservations(): void {
+        $orders = get_posts([
+            'post_type' => self::ORDER_TYPE,
+            'post_status' => 'publish',
+            'numberposts' => -1,
+            'fields' => 'ids',
+            'meta_query' => [
+                'relation' => 'AND',
+                ['key' => '_wpie_order_status', 'value' => ['pending','pending_manual'], 'compare' => 'IN'],
+                ['key' => '_wpie_selected_tables', 'compare' => 'EXISTS'],
+            ],
+        ]);
+        foreach ($orders as $order_id) {
+            if (get_post_meta($order_id, '_wpie_table_reservation_version', true) === '1') { continue; }
+            $event_id = (int)get_post_meta($order_id, '_wpie_event_id', true);
+            $numbers = get_post_meta($order_id, '_wpie_selected_tables', true);
+            $expires = (int)get_post_meta($order_id, '_wpie_expires_at', true);
+            if ($event_id > 0 && is_array($numbers) && $numbers && $expires >= time()) {
+                if (!$this->reserve_table_numbers($event_id, (int)$order_id, $numbers, $expires)) {
+                    update_post_meta($order_id, '_wpie_table_reservation_error', 'legacy_table_conflict');
+                }
+            }
+            update_post_meta($order_id, '_wpie_table_reservation_version', '1');
         }
     }
 
