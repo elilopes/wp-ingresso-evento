@@ -155,3 +155,16 @@ O plugin inclui um adaptador de cobrança Pix OpenPix/Woovi no backend. O organi
 O checkout cria uma cobrança Pix com `correlationID` vinculado ao pedido, valor em centavos e expiração. O plugin registra o webhook `OPENPIX:CHARGE_COMPLETED`, autentica a notificação pelo cabeçalho `Authorization` e consulta a cobrança na API oficial antes de confirmar o pedido. A consulta valida `correlationID`, status `COMPLETED` e valor exato. Notificações repetidas são idempotentes pelo fluxo central de emissão de ingressos. Os recursos são liquidados na conta OpenPix/Woovi do organizador; este adaptador não executa split da taxa da plataforma.
 
 Ambiente sandbox e produção são selecionados pelo administrador. A integração ainda requer homologação com credenciais reais do provedor antes de ser considerada operacional em produção.
+
+## Integração com editores visuais
+
+O formulário tem uma única configuração central em **Eventos → Configurações → Construtor do formulário**. Os editores inserem/renderizam essa mesma configuração; não criam cópias independentes. Campos, obrigatoriedade, validação, uploads, nonce e seletor de endereço continuam sendo processados pelo plugin.
+
+- **Gutenberg:** adicione o bloco **Formulário de cadastro de evento** (categoria Widgets). No painel lateral, configure título, texto introdutório e visibilidade do título. A prévia é renderizada pelo servidor.
+- **Elementor:** arraste o widget **Cadastro de evento** para a página e configure título e texto introdutório.
+- **Beaver Builder:** adicione o módulo **Cadastro de evento**, na categoria **WP Ingresso Eventos**, e ajuste os campos de apresentação.
+- **Divi:** adicione o módulo **Cadastro de evento** no Divi Builder e ajuste os campos de apresentação.
+- **SeedProd:** adicione o bloco **Shortcode** e informe `[wpie_cadastro_evento]`. A disponibilidade e o nome do bloco podem variar conforme a versão do SeedProd.
+- **Outros editores:** use o shortcode `[wpie_cadastro_evento]`.
+
+Antes de publicar, habilite **Cadastro de eventos** e **Formulário personalizado** em Eventos → Configurações. Os widgets e módulos só são registrados quando o respectivo construtor está ativo. O SeedProd utiliza o suporte nativo a shortcodes do WordPress; não há um widget SeedProd proprietário nesta versão.
