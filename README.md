@@ -188,11 +188,21 @@ Em **Eventos → Gateways e recebimentos → Open Finance — iniciação de pag
 
 - **Celcoin:** mantém o adaptador ITP já existente e sua configuração legada independente.
 - **Efí Bank:** a documentação oficial confirma API Open Finance para iniciação Pix, OAuth2, certificado mTLS e ambientes de homologação/produção: [credenciais e autorização](https://dev.efipay.com.br/docs/api-open-finance/credenciais/) e [pagamentos imediatos](https://dev.efipay.com.br/docs/api-open-finance/pagamentos-imediatos/).
-- **Klavi:** oferece pagamentos via Open Finance e declara ITP autorizada: [pagamentos](https://www.klavi.ai/pagamentos-via-open-finance) e [termos de iniciação](https://klavi.ai/termos-de-uso-ip).
+- **Klavi:** publica API de iniciação Pix/Open Finance, mas não será habilitada neste marketplace sem autorização formal específica para intermediação/subiniciação ou white-label. Consulte a seção **Klavi — requisito contratual antes do adaptador**.
 - **Iniciador:** declara infraestrutura ITP e APIs de iniciação: [produto de iniciação](https://iniciador.com.br/infraestrutura/iniciadora-de-pagamentos).
 - **WePayOut e Trio:** constam entre as instituições habilitadas como ITP; a documentação/API comercial e o processo de onboarding precisam ser fornecidos e confirmados por cada parceiro: [referência de mercado](https://finsidersbrasil.com.br/economia-open/klavi-trio-e-wepayout-recebem-sinal-verde-para-operar-como-itp-no-open-finance/).
 
-**Estado atual dos adaptadores:** Efí Bank possui o primeiro adaptador Open Finance integrado ao checkout, descrito abaixo. Celcoin mantém seu fluxo ITP existente. Klavi, Iniciador, WePayOut e Trio continuam apenas com cadastro administrativo de credenciais; não aparecem como opções operacionais de checkout até que os respectivos adaptadores sejam implementados com documentação oficial e homologados. A configuração Efí Pix imediata é independente da Efí Open Finance.
+**Estado atual dos adaptadores:** Efí Bank possui o primeiro adaptador Open Finance integrado ao checkout, descrito abaixo. Celcoin mantém seu fluxo ITP existente. Klavi, Iniciador, WePayOut e Trio continuam apenas com cadastro administrativo; não aparecem como opções operacionais de checkout até que os respectivos adaptadores sejam implementados com documentação oficial, autorização comercial aplicável e homologados. A configuração Efí Pix imediata é independente da Efí Open Finance.
+
+### Klavi — requisito contratual antes do adaptador
+
+A Klavi publica documentação de API para iniciação de pagamentos Pix e declara atuação como ITP. A API de pagamentos é distinta da solução **Conecte**, que trata de consentimento e agregação de dados financeiros. Referências: [API de pagamento instantâneo](https://docs.klavi.ai/payment/intergration-with-instant-api), [pagamentos via Open Finance](https://klavi.ai/pagamentos-via-open-finance), [Termos de Iniciação de Pagamentos](https://klavi.ai/termos-de-uso-ip).
+
+**Bloqueio contratual identificado:** os Termos oficiais, especialmente itens 4.2 e 8, dizem que os serviços comuns de iniciação são prestados ao usuário pagador; para Pix Automático, o usuário recebedor deve ser o próprio beneficiário. Também vedam oferecer a terceiros intermediação ou subiniciação de pagamentos, revenda ou white-label sem autorização da Klavi. Como o WP Ingresso Eventos é um marketplace multi-organizador, não é seguro integrar a API como se o plugin já estivesse autorizado a iniciar pagamentos em nome dos organizadores.
+
+Antes de implementar o adaptador, a Klavi deverá conceder **autorização formal e específica** para o modelo multi-organizador/subiniciação do plugin e fornecer contrato, escopo permitido, modelo de cadastro/KYC dos recebedores, documentação técnica aplicável a plataformas, credenciais e endpoints de sandbox/produção, callbacks/webhooks, consulta de status e regras de liquidação. A autorização deve esclarecer se cada organizador será cadastrado como usuário recebedor/beneficiário e se a Klavi aceita que o comprador inicie o pagamento em uma jornada de checkout de terceiro.
+
+O painel administrativo possui um campo para registrar que essa autorização foi recebida, mas a marcação é apenas um registro operacional: não valida o documento, não habilita checkout e não substitui revisão jurídica/técnica. **Não existe adaptador Klavi de checkout nesta versão.** A API não será chamada até que a autorização e o fluxo comercial sejam confirmados.
 
 ### Efí Bank — adaptador Open Finance
 
