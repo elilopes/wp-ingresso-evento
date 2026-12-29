@@ -108,11 +108,12 @@ final class WPIE_Plugin {
         return (isset($settings['form_fields']) && is_array($settings['form_fields']) && $settings['form_fields']) ? $settings['form_fields'] : $this->default_form_fields();
     }
     public function sanitize_form_fields($fields): array {
-        $allowed = ['text','textarea','email','tel','url','date','time','datetime-local','number','select','checkbox','file']; $clean = [];
+        $allowed = ['text','textarea','email','tel','url','date','time','datetime-local','number','select','checkbox','file']; $clean = []; $seen = [];
         foreach (is_array($fields) ? array_slice($fields,0,60) : [] as $field) {
             if (!is_array($field)) continue;
             $key=sanitize_key($field['key']??''); $label=sanitize_text_field($field['label']??''); $type=sanitize_key($field['type']??'text');
-            if (!$key || !$label || !in_array($type,$allowed,true) || in_array($key,['action','wpie_nonce'],true)) continue;
+            if (!$key || !$label || !in_array($type,$allowed,true) || in_array($key,['action','wpie_nonce'],true) || in_array($key,$seen,true)) continue;
+            $seen[] = $key;
             $opts=array_filter(array_map('sanitize_text_field',preg_split('/\\r?\\n/',(string)($field['options']??''))));
             $clean[]=['key'=>$key,'label'=>$label,'type'=>$type,'section'=>sanitize_text_field($field['section']??''),'required'=>!empty($field['required'])?1:0,'options'=>implode("\\n",$opts)];
         }
@@ -152,7 +153,6 @@ final class WPIE_Plugin {
         <tr><th>Cadastro de eventos</th><td><label><input type="checkbox" name="wpie_settings[submission_enabled]" value="1" <?php checked(!empty($s['submission_enabled'])); ?>> Habilitar cadastro pelos organizadores</label></td></tr>
         <tr><th>Formulário personalizado</th><td><label><input type="checkbox" name="wpie_settings[form_enabled]" value="1" <?php checked(!isset($s['form_enabled']) || !empty($s['form_enabled'])); ?>> Exibir o formulário configurado abaixo</label></td></tr>
         <tr><th>Publicação dos eventos</th><td><select name="wpie_settings[submission_mode]"><option value="review" <?php selected($s['submission_mode']??'review', 'review'); ?>>Revisar antes de publicar</option><option value="publish" <?php selected($s['submission_mode']??'review', 'publish'); ?>>Publicar automaticamente</option></select></td></tr>
-        <tr><th><?php esc_html_e('Taxa de serviço', 'wp-ingresso-evento'); ?></th><td><input type="number" min="0" max="100" step="0.01" name="wpie_settings[service_fee_value]" value="<?php echo esc_attr($s['service_fee_value'] ?? 0); ?>"> <select name="wpie_settings[service_fee_type]"><option value="percent" <?php selected(($s['service_fee_type'] ?? 'percent'), 'percent'); ?>><?php esc_html_e('% sobre o ingresso', 'wp-ingresso-evento'); ?></option><option value="fixed" <?php selected(($s['service_fee_type'] ?? 'percent'), 'fixed'); ?>><?php esc_html_e('Valor fixo em reais', 'wp-ingresso-evento'); ?></option></select><p class="description"><?php esc_html_e('A taxa é adicionada ao preço pago pelo comprador. O valor do ingresso é contabilizado para o organizador; a taxa, para a plataforma.', 'wp-ingresso-evento'); ?></p></td></tr>
         </table><?php $this->render_form_builder($s['form_fields'] ?? $this->default_form_fields()); ?>
         <hr><h2>Taxa de serviço</h2><table class="form-table"><tr><th><?php esc_html_e('Taxa de serviço', 'wp-ingresso-evento'); ?></th><td><input type="number" min="0" max="100" step="0.01" name="wpie_settings[service_fee_value]" value="<?php echo esc_attr($s['service_fee_value'] ?? 0); ?>"> <select name="wpie_settings[service_fee_type]"><option value="percent" <?php selected(($s['service_fee_type'] ?? 'percent'), 'percent'); ?>>% sobre o ingresso</option><option value="fixed" <?php selected(($s['service_fee_type'] ?? 'percent'), 'fixed'); ?>>Valor fixo em reais</option></select></td></tr></table>
         <?php submit_button(); ?></form><p><?php esc_html_e('Shortcodes: [wpie_eventos], [wpie_cadastro_evento] e [wpie_area_usuario].', 'wp-ingresso-evento'); ?></p></div><?php
@@ -193,4 +193,5 @@ final class WPIE_Plugin {
         foreach($uploads as $key=>$file){require_once ABSPATH.'wp-admin/includes/file.php';$upload=wp_handle_upload($file,['test_form'=>false,'mimes'=>['jpg|jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp']]);if(!empty($upload['error'])){wp_delete_post($id,true);wp_die(esc_html($upload['error']),400);}
             $attachment=wp_insert_attachment(['post_mime_type'=>$upload['type'],'post_title'=>sanitize_file_name($file['name']),'post_status'=>'inherit'],$upload['file'],$id);if(!is_wp_error($attachment)){require_once ABSPATH.'wp-admin/includes/image.php';wp_update_attachment_metadata($attachment,wp_generate_attachment_metadata($attachment,$upload['file']));update_post_meta($id,'_wpie_field_file_'.sanitize_key($key),$attachment);if($key==='event_image')set_post_thumbnail($id,$attachment);}}
         wp_safe_redirect(add_query_arg('wpie_submission','received',wp_get_referer()?:home_url('/')));exit;
-    }}
+    }
+}
