@@ -55,6 +55,20 @@ $GLOBALS['post_meta'] = [];
 $GLOBALS['http_calls'] = [];
 $GLOBALS['http_responses'] = [];
 
+$GLOBALS['http_responses'][] = response([]);
+$GLOBALS['http_responses'][] = response(['id' => 31]);
+$GLOBALS['http_responses'][] = response([[
+    'id' => 31,
+    'url' => 'https://sandbox.example.test/wp-json/wpie/v1/wepayments-webhook',
+    'events' => ['payin', 'payout'],
+    'secret' => 'sandbox-secret'
+]]);
+$registered = WPIE_WEPayments::register_webhooks();
+check($registered === true, 'Webhook registration creates and independently verifies Payin/Payout HMAC subscription');
+check(!empty($GLOBALS['wp_options']['wpie_gateway_admin']['wepayments']['webhook_registered']), 'Webhook gate is persisted only after provider verification');
+$webhook_call = end($GLOBALS['http_calls']);
+check($webhook_call['args']['method'] === 'GET', 'Webhook registration performs a final verification query');
+
 $timestamp = (string) time();
 $raw = '{"event":"payin"}';
 $signature = hash_hmac('sha256', $raw . $timestamp, 'sandbox-secret');
@@ -75,6 +89,12 @@ $payload = json_decode($last['args']['body'] ?? '{}', true);
 check(str_ends_with($last['url'], '/v2/payin/payments'), 'Payin uses documented create endpoint');
 check(($payload['amount'] ?? null) === 2500 && ($payload['merchant_id'] ?? null) === 12, 'Payin sends amount in cents and selected merchant');
 check(($GLOBALS['post_meta'][77]['_wpie_wepayments_charge_id'] ?? 0) === 501, 'Payin stores provider charge ID against order');
+
+$GLOBALS['http_responses'][] = response(['id' => 501, 'status' => ['id' => 4, 'name' => 'CREDITED']]);
+$payin_lookup = WPIE_WEPayments::get_payin(501);
+check(is_array($payin_lookup) && (int)$payin_lookup['id'] === 501, 'Payin status lookup returns provider response');
+$last = end($GLOBALS['http_calls']);
+check(str_ends_with($last['url'], '/v2/payin/payments/501'), 'Payin lookup uses documented unique-charge endpoint');
 
 $GLOBALS['http_responses'][] = response(['id' => 901, 'status' => ['name' => 'Created']]);
 $payout = WPIE_WEPayments::create_payout(77, 12, 1250, 'Beneficiario Teste', '12345678901', 'teste@example.test');
