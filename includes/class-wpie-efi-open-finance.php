@@ -73,6 +73,9 @@ final class WPIE_Efi_Open_Finance {
                 if (is_wp_error($token)) { return $token; }
                 $headers['Authorization'] = 'Bearer ' . $token;
             }
+            foreach ($extra_headers as $header_name => $header_value) {
+                $headers[sanitize_text_field((string)$header_name)] = sanitize_text_field((string)$header_value);
+            }
             $args = [
                 'method'=>strtoupper($method),
                 'timeout'=>25,
@@ -215,8 +218,8 @@ final class WPIE_Efi_Open_Finance {
                 'idProprio'=>$id_proprio,
             ],
         ];
-        $idempotency = hash('sha256', 'wpie-efi-open-finance-order-' . $order_id);
-        $created = self::request('POST', '/v1/pagamentos/pix', $payload + []);
+        $idempotency = substr(hash('sha256', 'wpie-efi-open-finance-order-' . $order_id), 0, 36);
+        $created = self::request('POST', '/v1/pagamentos/pix', $payload, true, ['x-idempotency-key'=>$idempotency]);
         if (is_wp_error($created)) { return $created; }
         $payment_id = sanitize_text_field((string)($created['identificadorPagamento'] ?? ''));
         $redirect = esc_url_raw((string)($created['redirectURI'] ?? ''));
