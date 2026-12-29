@@ -87,6 +87,7 @@ final class WPIE_Gateway_Admin {
         echo '<h2>' . esc_html__('Taxa da plataforma', 'wp-ingresso-evento') . '</h2><p><input type="number" min="0" max="100" step="0.01" name="service_fee_value" value="' . esc_attr($fee['service_fee_value'] ?? 0) . '"> ';
         echo '<select name="service_fee_type"><option value="percent" ' . selected($fee['service_fee_type'] ?? 'percent', 'percent', false) . '>% sobre o valor do ingresso/mesa</option><option value="fixed" ' . selected($fee['service_fee_type'] ?? 'percent', 'fixed', false) . '>Valor fixo em reais por unidade</option></select></p>';
         foreach (self::PROVIDERS as $key => $name) {
+            if ($key === 'efi_open_finance') { continue; } // Configured in the dedicated Open Finance partner section.
             $p = $s[$key] ?? [];
             echo '<hr><h2>' . esc_html($name) . '</h2>';
             echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][commercial_approved]" value="1" ' . checked(!empty($p['commercial_approved']), true, false) . '> Credenciamento comercial aprovado pelo provedor</label></p>';
@@ -160,7 +161,7 @@ final class WPIE_Gateway_Admin {
         $partners = [
             'efi_bank' => [
                 'name' => 'Efí Bank',
-                'note' => 'A Efí publica API Open Finance para iniciação Pix, OAuth2, certificado mTLS e ambientes de homologação e produção. Esta tela armazena as credenciais; o adaptador Open Finance específico ainda precisa ser implementado e homologado.',
+                'note' => 'A Efí publica API Open Finance para iniciação Pix, OAuth2 e mTLS. Na aplicação Efí, habilite os escopos gn.opb.participants.read, gn.opb.payment.pix.send, gn.opb.payment.pix.read e gn.opb.config.write para listar bancos, iniciar pagamentos, consultar liquidações e configurar retorno/webhook. Esta tela armazena as credenciais; o adaptador Open Finance específico ainda precisa ser implementado e homologado.',
                 'url' => 'https://dev.efipay.com.br/docs/api-open-finance/credenciais/',
                 'base' => 'https://openfinance-h.api.efipay.com.br',
             ],
