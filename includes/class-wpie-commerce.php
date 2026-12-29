@@ -299,16 +299,20 @@ final class WPIE_Commerce {
             $add('trio', __('Trio — Pix com split automático', 'wp-ingresso-evento'), __('Split conforme a configuração aprovada; confirmação por webhook HMAC e conciliação.'));
         }
         $picpay = (array)($profiles['picpay'] ?? []);
+        foreach (['picpay_client_id','picpay_client_secret','picpay_seller_token'] as $field) { $picpay[$field] = WPIE_Celcoin_ITP::decrypt((string)($picpay[$field] ?? '')); }
         if ($approved('picpay') && !empty($picpay['picpay_client_id']) && !empty($picpay['picpay_client_secret']) && !empty($picpay['picpay_seller_token'])) {
             $add('picpay', __('PicPay — carteira digital', 'wp-ingresso-evento'), '', true);
         }
         $infinite = (array)($profiles['infinitepay'] ?? []);
+        foreach (['infinitepay_api_key','infinitepay_handle'] as $field) { $infinite[$field] = WPIE_Celcoin_ITP::decrypt((string)($infinite[$field] ?? '')); }
         if ($approved('infinitepay') && !empty($infinite['infinitepay_api_key']) && !empty($infinite['infinitepay_handle'])) {
             $add('infinitepay', __('InfinitePay — Pix ou cartão', 'wp-ingresso-evento'));
         }
         $stone = (array)($profiles['stone'] ?? []);
+        $stone['stone_secret_key'] = WPIE_Celcoin_ITP::decrypt((string)($stone['stone_secret_key'] ?? ''));
         if ($approved('stone') && !empty($stone['stone_secret_key'])) { $add('stone', __('Stone — Pix', 'wp-ingresso-evento')); }
         $paypal = (array)($profiles['paypal'] ?? []);
+        foreach (['paypal_client_id','paypal_client_secret','paypal_webhook_id'] as $field) { $paypal[$field] = WPIE_Celcoin_ITP::decrypt((string)($paypal[$field] ?? '')); }
         if ($approved('paypal') && !empty($paypal['paypal_client_id']) && !empty($paypal['paypal_client_secret']) && !empty($paypal['paypal_webhook_id'])) {
             $add('paypal', __('PayPal — carteira digital', 'wp-ingresso-evento'));
         }
@@ -366,9 +370,6 @@ final class WPIE_Commerce {
                 if (!empty($details['description'])) {
                     echo '<p class="description">' . esc_html($details['description']) . '</p>';
                 }
-                if (!empty($details['buyer_cpf'])) {
-                    echo '<p><label>' . esc_html__('CPF/CNPJ do pagador', 'wp-ingresso-evento') . '<input type="text" name="buyer_cpf" inputmode="numeric" autocomplete="off" maxlength="18" pattern="[0-9.\\-/]{11,18}"></label></p>';
-                }
                 if ($method === 'efi_open_finance') {
                     $participants = WPIE_Efi_Open_Finance::participants();
                     if ($participants) {
@@ -379,6 +380,10 @@ final class WPIE_Commerce {
                         echo '</select></label></p>';
                     }
                 }
+            }
+            $needs_buyer_cpf = count(array_filter($available_methods, static fn($details) => !empty($details['buyer_cpf']))) > 0;
+            if ($needs_buyer_cpf) {
+                echo '<p><label>' . esc_html__('CPF/CNPJ do pagador (quando solicitado pelo provedor)', 'wp-ingresso-evento') . '<input type="text" name="buyer_cpf" inputmode="numeric" autocomplete="off" maxlength="18" pattern="[0-9.\\-/]{11,18}"></label></p>';
             }
             echo '<div class="wpie-purchase-total"><strong>' . esc_html__('Total estimado antes do desconto (com taxa de serviço):','wp-ingresso-evento') . '</strong> <output class="wpie-cart-total">R$ 0,00</output></div>';
             echo '<button type="submit" class="wpie-buy-submit">' . esc_html__('Continuar para pagamento','wp-ingresso-evento') . '</button></form>';
