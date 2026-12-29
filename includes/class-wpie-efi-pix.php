@@ -71,7 +71,7 @@ final class WPIE_Efi_Pix {
             'infoAdicionais' => [['nome'=>'Pedido','valor'=>(string)$order_id]],
         ];
         try {
-            $api = new \\Efi\\EfiPay($options);
+            $api = new \Efi\EfiPay($options);
             $webhook_url = rest_url('wpie/v1/efi-webhook');
             if (wp_parse_url($webhook_url, PHP_URL_SCHEME) !== 'https') { return new WP_Error('wpie_efi_webhook_https', 'A URL do site precisa usar HTTPS para cadastrar o webhook Efí.'); }
             $api->pixConfigWebhook(['chave'=>(string)$profile['efi_pix_key']], ['webhookUrl'=>$webhook_url]);
@@ -91,7 +91,7 @@ final class WPIE_Efi_Pix {
             $admin_settings = get_option('wpie_gateway_admin', []);
             update_post_meta($order_id, '_wpie_efi_environment', (($admin_settings['efi']['environment'] ?? 'sandbox') === 'production') ? 'production' : 'sandbox');
             return ['txid'=>$txid, 'qrcode'=>(string)$qr['qrcode'], 'imagemQrcode'=>(string)($qr['imagemQrcode'] ?? '')];
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             error_log('WPIE Efí charge error: ' . $e->getMessage());
             return new WP_Error('wpie_efi_api_error', 'A Efí não conseguiu criar a cobrança. Verifique credenciais, certificado, escopos e ambiente.');
         }
@@ -107,14 +107,14 @@ final class WPIE_Efi_Pix {
         $options = self::options($profile);
         if (!$options) { return false; }
         try {
-            $api = new \\Efi\\EfiPay($options);
+            $api = new \Efi\EfiPay($options);
             $charge = $api->pixDetailCharge(['txid'=>$txid]);
             $expected = (int)get_post_meta($order_id, '_wpie_total_cents', true);
             $charged = (int)round(((float)($charge['valor']['original'] ?? 0)) * 100);
             return ($charge['txid'] ?? '') === $txid
                 && ($charge['status'] ?? '') === 'CONCLUIDA'
                 && $charged === $expected;
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             error_log('WPIE Efí verification error: ' . $e->getMessage());
             return false;
         }
