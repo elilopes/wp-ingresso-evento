@@ -110,13 +110,10 @@ final class WPIE_Efi_Pix {
             $api = new \\Efi\\EfiPay($options);
             $charge = $api->pixDetailCharge(['txid'=>$txid]);
             $expected = (int)get_post_meta($order_id, '_wpie_total_cents', true);
-            $paid = 0;
-            foreach ((array)($charge['pix'] ?? []) as $pix) {
-                if (($pix['txid'] ?? '') === $txid) {
-                    $paid += (int)round(((float)($pix['valor'] ?? 0)) * 100);
-                }
-            }
-            return ($charge['status'] ?? '') === 'CONCLUIDA' && $paid >= $expected;
+            $charged = (int)round(((float)($charge['valor']['original'] ?? 0)) * 100);
+            return ($charge['txid'] ?? '') === $txid
+                && ($charge['status'] ?? '') === 'CONCLUIDA'
+                && $charged === $expected;
         } catch (\\Throwable $e) {
             error_log('WPIE Efí verification error: ' . $e->getMessage());
             return false;
