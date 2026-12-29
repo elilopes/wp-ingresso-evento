@@ -263,7 +263,7 @@ Na tela **Eventos → Gateways e recebimentos**, cada provedor possui um bloco i
 
 O adaptador convencional WEpayments é independente dos adaptadores Open Finance/ITP. O Payin Pix usa `POST /v2/payin/payments`, `merchant_id`, invoice vinculada ao pedido, valor em centavos e página de pagamento hospedada. O webhook usa HMAC-SHA256 sobre corpo bruto + timestamp, tolerância de cinco minutos e comparação em tempo constante; após validar a assinatura, o plugin consulta `GET /v2/payin/payments/{id}` e só confirma o pedido em status **CREDITED (4)** com invoice, merchant e valor integral correspondentes. PAID (3) é intermediário e não emite ingresso.
 
-O adaptador disponibiliza a operação explícita de Payout Pix via `POST /v2/payout/transfers`, mas ela não é disparada automaticamente pela venda de ingressos e exige autorização contratual específica.
+O adaptador disponibiliza a operação explícita de Payout Pix via `POST /v2/payout/transfers`, consulta via `GET /v2/payout/payments/{id}` e conciliação de webhook `payout-pix` em status final Paid (3). Ela não é disparada automaticamente pela venda de ingressos e exige autorização contratual específica; cada pedido aceita uma única invoice de Payout para evitar duplicidade, e falhas ambíguas exigem conciliação manual antes de nova tentativa.
 
 **Bloqueios intencionais:** checkout permanece desabilitado até confirmação formal de autorização multi-organizador, modelo de merchants/submerchants, titularidade das wallets e regras de liquidação, além de credenciais, webhook e homologação. Cada organizador informa o Merchant ID aprovado em **Meus dados → Recebimentos**. `merchant_id` seleciona a conta da transação; não é split. A taxa de serviço não é considerada retida ou dividida automaticamente.
 

@@ -1285,6 +1285,26 @@ final class WPIE_Commerce {
         $signature=(string)$request->get_header('x-webhook-wp-signature');
         $type=(string)$request->get_header('x-webhook-wp-type');
         if (!WPIE_WEPayments::verify_webhook($raw,$timestamp,$signature)) { return new WP_REST_Response(['ok'=>false],401); }
+        if ($type==='payout-pix') {
+            $payout_payload=json_decode($raw,true);
+            if (!is_array($payout_payload)||empty($payout_payload['id'])||empty($payout_payload['invoice'])) return new WP_REST_Response(['ok'=>false],400);
+            $payout_invoice=sanitize_text_field((string)$payout_payload['invoice']);
+            if (!preg_match('/^WPIE-PAYOUT-(\\d+)$/',$payout_invoice,$payout_match)) return new WP_REST_Response(['ok'=>true,'ignored'=>true],200);
+            $payout_order=absint($payout_match[1]);
+            if (!$payout_order||get_post_type($payout_order)!=='wpie_order'||(string)get_post_meta($payout_order,'_wpie_wepayments_payout_invoice',true)!==$payout_invoice) return new WP_REST_Response(['ok'=>false],404);
+            $payout=WPIE_WEPayments::get_payout(absint($payout_payload['id']));
+            if (is_wp_error($payout)) return new WP_REST_Response(['ok'=>false],502);
+            $payout_amount=(int)get_post_meta($payout_order,'_wpie_wepayments_payout_amount_cents',true);
+            $payout_merchant=(int)get_post_meta($payout_order,'_wpie_wepayments_payout_merchant_id',true);
+            if ((string)($payout['invoice']??$payout['external_id']??'')!==$payout_invoice||(int)($payout['amount']??0)!==$payout_amount||(int)($payout['merchant_id']??0)!==$payout_merchant||(int)($payout['status']['id']??0)!==3) {
+                update_post_meta($payout_order,'_wpie_wepayments_payout_status',sanitize_text_field((string)($payout['status']['name']??'processing')));
+                return new WP_REST_Response(['ok'=>true,'pending'=>true],200);
+            }
+            update_post_meta($payout_order,'_wpie_wepayments_payout_status','paid');
+            update_post_meta($payout_order,'_wpie_wepayments_payout_paid_at',current_time('mysql',true));
+            update_post_meta($payout_order,'_wpie_wepayments_payout_id',absint($payout['id']??$payout_payload['id']));
+            return new WP_REST_Response(['ok'=>true],200);
+        }
         if ($type!=='payin-pix') { return new WP_REST_Response(['ok'=>true,'ignored'=>true],200); }
         $payload=json_decode($raw,true);
         if (!is_array($payload)||empty($payload['id'])||empty($payload['invoice'])) { return new WP_REST_Response(['ok'=>false],400); }
