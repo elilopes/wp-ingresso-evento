@@ -162,8 +162,8 @@ $pending_reconcile = WPIE_WEPayments::reconcile_payout(80, 992);
 check(is_array($pending_reconcile) && $pending_reconcile['status'] === 'pending', 'Manual reconciliation leaves non-final Payout pending');
 check(($GLOBALS['post_meta'][80]['_wpie_wepayments_payout_status'] ?? '') === 'Processing', 'Manual reconciliation records provider pending status');
 
-$GLOBALS['http_responses'][] = response(['id'=>993,'invoice'=>'WPIE-PAYOUT-80','amount'=>1250,'merchant_id'=>99,'status'=>['id'=>3,'name'=>'Paid']]);
-$mismatch = WPIE_WEPayments::reconcile_payout(80, 993);
+$GLOBALS['http_responses'][] = response(['id'=>992,'invoice'=>'WPIE-PAYOUT-80','amount'=>1250,'merchant_id'=>99,'status'=>['id'=>3,'name'=>'Paid']]);
+$mismatch = WPIE_WEPayments::reconcile_payout(80, 992);
 check($mismatch instanceof WP_Error && $mismatch->get_error_code() === 'wpie_wepayments_reconcile_mismatch', 'Manual reconciliation rejects mismatched merchant');
 check(($GLOBALS['post_meta'][80]['_wpie_wepayments_payout_id'] ?? 0) === 992, 'Mismatched transfer ID is not linked to the order');
 

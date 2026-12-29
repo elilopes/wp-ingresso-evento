@@ -148,7 +148,31 @@ final class WPIE_Gateway_Admin {
         echo '<p><label>ID do pedido<br><input type="number" min="1" step="1" name="order_id" required></label></p>';
         echo '<p><label>ID da transferência WEpayments<br><input type="number" min="1" step="1" name="payout_id" required></label></p>';
         submit_button('Consultar e conciliar Payout', 'secondary');
-        echo '</form><hr><h2>' . esc_html__('Open Finance — iniciação de pagamentos', 'wp-ingresso-evento') . '</h2>';
+        echo '</form>';
+        $pending_payouts = get_posts(['post_type'=>'wpie_order','post_status'=>'publish','numberposts'=>200,'orderby'=>'date','order'=>'DESC','meta_query'=>[['key'=>'_wpie_wepayments_payout_invoice','compare'=>'EXISTS']]]);
+        $pending_payout_count = 0;
+        echo '<h3>Payouts pendentes ou incertos</h3><p>Pedidos com solicitação de Payout ainda não confirmada como paga. Para solicitações sem ID retornado, localize a invoice no painel WEpayments e informe o ID da transferência. Nenhuma ação nesta lista cria um novo repasse.</p>';
+        if ($pending_payouts) {
+            echo '<table class="widefat striped"><thead><tr><th>Pedido</th><th>Invoice</th><th>Valor</th><th>Merchant</th><th>Status local</th><th>ID WEpayments</th><th>Conciliação</th></tr></thead><tbody>';
+            foreach ($pending_payouts as $payout_order) {
+                $oid = (int)$payout_order->ID;
+                $payout_status = (string)get_post_meta($oid, '_wpie_wepayments_payout_status', true);
+                if ($payout_status === 'paid') { continue; }
+                $pending_payout_count++;
+                $invoice = (string)get_post_meta($oid, '_wpie_wepayments_payout_invoice', true);
+                $amount = (int)get_post_meta($oid, '_wpie_wepayments_payout_amount_cents', true);
+                $merchant = (int)get_post_meta($oid, '_wpie_wepayments_payout_merchant_id', true);
+                $provider_id = (int)get_post_meta($oid, '_wpie_wepayments_payout_id', true);
+                echo '<tr><td>#' . esc_html((string)$oid) . '</td><td><code>' . esc_html($invoice) . '</code></td><td>R$ ' . esc_html(number_format($amount/100, 2, ',', '.')) . '</td><td>' . esc_html((string)$merchant) . '</td><td>' . esc_html($payout_status !== '' ? $payout_status : 'revisão necessária') . '</td><td>' . esc_html($provider_id > 0 ? (string)$provider_id : 'Não informado') . '</td><td>';
+                echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><input type="hidden" name="action" value="wpie_reconcile_wepayments_payout">';
+                wp_nonce_field('wpie_reconcile_wepayments_payout');
+                echo '<input type="hidden" name="order_id" value="' . esc_attr((string)$oid) . '"><input type="number" min="1" step="1" name="payout_id" value="' . esc_attr($provider_id > 0 ? (string)$provider_id : '') . '" placeholder="ID WEpayments" required><button type="submit" class="button button-secondary">Consultar</button></form>';
+                echo '</td></tr>';
+            }
+            echo '</tbody></table>';
+        }
+        if ($pending_payout_count === 0) echo '<p>Nenhum Payout pendente ou incerto encontrado.</p>';
+        echo '<hr><h2>' . esc_html__('Open Finance — iniciação de pagamentos', 'wp-ingresso-evento') . '</h2>';
         echo '<p>' . esc_html__('Parceiro implementado: Celcoin — Open Finance as a Service / Pagamento Instantâneo ITP com redirecionamento. O checkout só é liberado após credenciais, contrato, brandId, URL de retorno registrada e segredo de webhook.', 'wp-ingresso-evento') . '</p>';
         $of = get_option('wpie_open_finance', []); if (!is_array($of)) { $of = []; }
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_open_finance">'; wp_nonce_field('wpie_save_open_finance');
