@@ -71,6 +71,32 @@ final class WPIE_WEPayments {
         return $charge;
     }
     public static function get_payin(int $charge_id){if($charge_id<1)return new WP_Error('wpie_wepayments_charge_id',__('ID de cobrança inválido.','wp-ingresso-evento'));return self::request('GET','/v2/payin/payments/'.$charge_id);}
+
+    /** Validate a queried Payin independently of the untrusted webhook body. */
+    public static function is_confirmed_payin(array $charge, int $charge_id, string $invoice, int $amount_cents, int $merchant_id): bool {
+        $currency = is_array($charge['currency'] ?? null) ? (string)($charge['currency']['code'] ?? '') : (string)($charge['currency'] ?? '');
+        return $charge_id > 0
+            && (int)($charge['id'] ?? 0) === $charge_id
+            && (string)($charge['invoice'] ?? '') === $invoice
+            && (int)($charge['amount'] ?? 0) === $amount_cents
+            && (int)($charge['paid_amount'] ?? 0) >= $amount_cents
+            && (int)($charge['status']['id'] ?? 0) === 4
+            && $currency === 'BRL'
+            && $merchant_id > 0
+            && (int)($charge['merchant']['id'] ?? 0) === $merchant_id
+            && strtolower((string)($charge['payment_method'] ?? '')) === 'pix';
+    }
+
+    /** Validate the final, independently queried Payout state in cents. */
+    public static function is_paid_payout(array $payout, int $payout_id, string $invoice, int $amount_cents, int $merchant_id): bool {
+        $provider_invoice = (string)($payout['invoice'] ?? $payout['external_id'] ?? '');
+        return $payout_id > 0
+            && (int)($payout['id'] ?? 0) === $payout_id
+            && $provider_invoice === $invoice
+            && (int)($payout['amount'] ?? 0) === $amount_cents
+            && (int)($payout['merchant_id'] ?? 0) === $merchant_id
+            && (int)($payout['status']['id'] ?? 0) === 3;
+    }
     public static function verify_webhook(string $raw_body,string $timestamp,string $signature):bool{
         if($raw_body===''||!ctype_digit($timestamp)||$signature===''||self::credential('webhook_secret')==='')return false;
         if(abs(time()-(int)$timestamp)>300)return false;
