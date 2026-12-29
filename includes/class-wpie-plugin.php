@@ -28,6 +28,8 @@ final class WPIE_Plugin {
         add_action('admin_init', [$this, 'register_settings']);
         add_action('add_meta_boxes', [$this, 'add_submission_meta_box']);
         add_action('save_post_wpie_event', [$this, 'save_event_layout']);
+        add_action('save_post_wpie_event', [$this, 'save_event_admin_fields'], 20, 2);
+        add_filter('use_block_editor_for_post_type', [$this, 'disable_event_block_editor'], 10, 2);
         add_action('wp_enqueue_scripts', [$this, 'register_assets']);
         add_action('admin_post_wpie_submit_event', [$this, 'handle_event_submission']);
         add_action('admin_post_nopriv_wpie_submit_event', [$this, 'handle_event_submission']);
@@ -110,9 +112,130 @@ final class WPIE_Plugin {
     }
     public function register_settings(): void { register_setting('wpie_settings_group', 'wpie_settings', ['sanitize_callback' => [$this, 'sanitize_settings']]); }
     public function add_submission_meta_box(): void {
+        add_meta_box('wpie-event-details', __('Cadastro do evento', 'wp-ingresso-evento'), [$this, 'render_event_admin_fields'], 'wpie_event', 'normal', 'high');
         add_meta_box('wpie-event-layout', __('Disposição do espaço e das mesas', 'wp-ingresso-evento'), [$this, 'render_event_layout_meta_box'], 'wpie_event', 'normal', 'high');
         add_meta_box('wpie-submission-data', __('Dados enviados pelo organizador', 'wp-ingresso-evento'), [$this, 'render_submission_meta_box'], 'wpie_event', 'normal', 'default');
     }
+    public function disable_event_block_editor($use_block_editor, $post_type) {
+        return $post_type === 'wpie_event' ? false : $use_block_editor;
+    }
+
+    public function render_event_admin_fields($post): void {
+        $values = get_post_meta($post->ID, '_wpie_submission_data', true);
+        if (!is_array($values)) $values = [];
+        $fields = $this->get_form_fields();
+        wp_nonce_field('wpie_save_event_admin_fields', 'wpie_event_admin_fields_nonce');
+        echo '<p class="description">Preencha os dados do evento. Durante o desenvolvimento, somente o nome do evento é obrigatório. Os demais campos podem ficar vazios.</p>';
+        echo '<style>
+            .wpie-admin-event-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 22px;margin-top:16px}
+            .wpie-admin-event-fields .wpie-admin-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+            .wpie-admin-event-fields .wpie-admin-field.wide{grid-column:1/-1}
+            .wpie-admin-event-fields input[type=text],.wpie-admin-event-fields input[type=email],.wpie-admin-event-fields input[type=url],.wpie-admin-event-fields input[type=tel],.wpie-admin-event-fields input[type=date],.wpie-admin-event-fields input[type=time],.wpie-admin-event-fields input[type=number],.wpie-admin-event-fields select,.wpie-admin-event-fields textarea{width:100%;max-width:100%}
+            .wpie-admin-event-fields .wpie-admin-section{grid-column:1/-1;margin:12px 0 0;padding-bottom:8px;border-bottom:1px solid #dcdcde}
+            .wpie-admin-event-fields .wpie-admin-field label{font-weight:600}
+            .wpie-admin-event-fields .wpie-admin-current-image{display:flex;align-items:center;gap:12px}
+            .wpie-admin-event-fields .wpie-admin-current-image img{width:100px;height:70px;object-fit:cover}
+            @media(max-width:782px){.wpie-admin-event-fields{grid-template-columns:1fr}}
+        </style>';
+        echo '<div class="wpie-admin-event-fields">';
+        $section = '';
+        foreach ($fields as $field) {
+            $key = sanitize_key($field['key'] ?? '');
+            if (!$key || $key === 'event_title') continue;
+            $type = $field['type'] ?? 'text';
+            $label = $field['label'] ?? $key;
+            $value = $values[$key] ?? '';
+            if (($field['section'] ?? '') !== $section) {
+                $section = (string) ($field['section'] ?? '');
+                if ($section !== '') echo '<h3 class="wpie-admin-section">' . esc_html($section) . '</h3>';
+            }
+            $wide = in_array($type, ['textarea','file'], true) || $key === 'ticket_url';
+            echo '<div class="wpie-admin-field' . ($wide ? ' wide' : '') . '">';
+            if ($type === 'checkbox') {
+                echo '<label><input type="checkbox" name="wpie_admin_fields[' . esc_attr($key) . ']" value="1" ' . checked(!empty($value), true, false) . '> ' . esc_html($label) . '</label>';
+            } else {
+                echo '<label for="wpie-admin-' . esc_attr($key) . '">' . esc_html($label) . '</label>';
+                if ($type === 'textarea') {
+                    echo '<textarea id="wpie-admin-' . esc_attr($key) . '" name="wpie_admin_fields[' . esc_attr($key) . ']" rows="5">' . esc_textarea($value) . '</textarea>';
+                } elseif ($type === 'select') {
+                    echo '<select id="wpie-admin-' . esc_attr($key) . '" name="wpie_admin_fields[' . esc_attr($key) . ']"><option value="">Selecione</option>';
+                    foreach (preg_split('/\\r?\\n/', (string) ($field['options'] ?? '')) as $option) {
+                        $option = trim($option);
+                        if ($option !== '') echo '<option value="' . esc_attr($option) . '" ' . selected((string)$value, $option, false) . '>' . esc_html($option) . '</option>';
+                    }
+                    echo '</select>';
+                } elseif ($type === 'file') {
+                    $attachment_id = (int) get_post_meta($post->ID, '_wpie_field_file_' . $key, true);
+                    echo '<input id="wpie-admin-' . esc_attr($key) . '" type="file" name="wpie_admin_files[' . esc_attr($key) . ']" accept="image/jpeg,image/png,image/webp">';
+                    if ($attachment_id && wp_get_attachment_url($attachment_id)) echo '<div class="wpie-admin-current-image">' . wp_get_attachment_image($attachment_id, 'thumbnail') . '<span>Imagem atual cadastrada. Envie outra para substituir.</span></div>';
+                    echo '<p class="description">JPG, PNG ou WEBP; até 8 MB.</p>';
+                } else {
+                    $input_type = in_array($type, ['email','tel','url','date','time','datetime-local','number'], true) ? $type : 'text';
+                    echo '<input id="wpie-admin-' . esc_attr($key) . '" type="' . esc_attr($input_type) . '" name="wpie_admin_fields[' . esc_attr($key) . ']" value="' . esc_attr($value) . '">';
+                }
+            }
+            echo '</div>';
+        }
+        echo '</div>';
+    }
+
+    public function save_event_admin_fields(int $post_id, $post): void {
+        if (!$post || $post->post_type !== 'wpie_event' || (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE)) return;
+        if (wp_is_post_revision($post_id) || !isset($_POST['wpie_event_admin_fields_nonce'])) return;
+        if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['wpie_event_admin_fields_nonce'])), 'wpie_save_event_admin_fields')) return;
+        if (!current_user_can('edit_post', $post_id)) return;
+        $title = isset($_POST['post_title']) ? sanitize_text_field(wp_unslash($_POST['post_title'])) : get_the_title($post_id);
+        if ($title === '') {
+            set_transient('wpie_event_title_required_' . get_current_user_id(), 1, 30);
+            return;
+        }
+        $posted = isset($_POST['wpie_admin_fields']) && is_array($_POST['wpie_admin_fields']) ? wp_unslash($_POST['wpie_admin_fields']) : [];
+        $values = [];
+        foreach ($this->get_form_fields() as $field) {
+            $key = sanitize_key($field['key'] ?? '');
+            if (!$key || $key === 'event_title') continue;
+            $type = $field['type'] ?? 'text';
+            $value = $posted[$key] ?? '';
+            if ($type === 'checkbox') $value = !empty($value) ? '1' : '';
+            elseif ($type === 'textarea') $value = sanitize_textarea_field((string)$value);
+            elseif ($type === 'email') $value = sanitize_email((string)$value);
+            elseif ($type === 'url') $value = esc_url_raw((string)$value);
+            else $value = sanitize_text_field((string)$value);
+            $values[$key] = $value;
+        }
+        $values['event_title'] = $title;
+        update_post_meta($post_id, '_wpie_submission_data', $values);
+        update_post_meta($post_id, '_wpie_submission_schema', $this->get_form_fields());
+        $date = $values['event_date'] ?? '';
+        $time = $values['event_time'] ?? '';
+        update_post_meta($post_id, '_wpie_start_at', $date !== '' ? sanitize_text_field($date . ' ' . ($time ?: '00:00')) : '');
+        update_post_meta($post_id, '_wpie_end_at', sanitize_text_field($values['event_end_date'] ?? ''));
+        update_post_meta($post_id, '_wpie_venue', sanitize_text_field($values['venue'] ?? ''));
+        update_post_meta($post_id, '_wpie_address', sanitize_text_field($values['address'] ?? ''));
+        update_post_meta($post_id, '_wpie_organizer_email', sanitize_email($values['organizer_email'] ?? ''));
+
+        if (!empty($_FILES['wpie_admin_files']['name']) && is_array($_FILES['wpie_admin_files']['name'])) {
+            require_once ABSPATH . 'wp-admin/includes/file.php';
+            require_once ABSPATH . 'wp-admin/includes/image.php';
+            foreach ($_FILES['wpie_admin_files']['name'] as $key => $filename) {
+                if ($filename === '') continue;
+                $key = sanitize_key($key);
+                $file = ['name'=>$filename,'type'=>$_FILES['wpie_admin_files']['type'][$key] ?? '', 'tmp_name'=>$_FILES['wpie_admin_files']['tmp_name'][$key] ?? '', 'error'=>$_FILES['wpie_admin_files']['error'][$key] ?? UPLOAD_ERR_NO_FILE, 'size'=>$_FILES['wpie_admin_files']['size'][$key] ?? 0];
+                if ($file['error'] !== UPLOAD_ERR_OK || $file['size'] > 8 * 1024 * 1024) continue;
+                $checked = wp_check_filetype_and_ext($file['tmp_name'], $file['name']);
+                if (!in_array($checked['type'] ?? '', ['image/jpeg','image/png','image/webp'], true)) continue;
+                $upload = wp_handle_upload($file, ['test_form'=>false,'mimes'=>['jpg|jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp']]);
+                if (!empty($upload['error'])) continue;
+                $attachment_id = wp_insert_attachment(['post_mime_type'=>$upload['type'],'post_title'=>sanitize_file_name($file['name']),'post_status'=>'inherit'], $upload['file'], $post_id);
+                if (!is_wp_error($attachment_id)) {
+                    wp_update_attachment_metadata($attachment_id, wp_generate_attachment_metadata($attachment_id, $upload['file']));
+                    update_post_meta($post_id, '_wpie_field_file_' . $key, $attachment_id);
+                    if ($key === 'event_image') set_post_thumbnail($post_id, $attachment_id);
+                }
+            }
+        }
+    }
+
     public function render_event_layout_meta_box($post): void {
         $layout = get_post_meta($post->ID, '_wpie_event_layout', true);
         if (!is_array($layout)) $layout = ['mode'=>'grid','rows'=>8,'cols'=>12,'stage_width'=>3,'stage_height'=>1,'stage_position'=>'top','dance_enabled'=>1,'dance_width'=>4,'dance_height'=>2,'dance_position'=>'center','table_rows'=>3,'table_cols'=>4,'tables_around_dance'=>0,'cells'=>[]];
@@ -209,25 +332,25 @@ final class WPIE_Plugin {
     public function default_form_fields(): array {
         return [
             ['key'=>'event_title','label'=>'Nome do evento','type'=>'text','section'=>'O evento','required'=>1],
-            ['key'=>'event_type','label'=>'Tipo de evento','type'=>'select','section'=>'O evento','required'=>1,'options'=>"Show\nTeatro\nFesta\nExposição\nFeira\nCurso\nEsporte\nOutro"],
-            ['key'=>'event_date','label'=>'Data','type'=>'date','section'=>'O evento','required'=>1],
+            ['key'=>'event_type','label'=>'Tipo de evento','type'=>'select','section'=>'O evento','required'=>0,'options'=>"Show\nTeatro\nFesta\nExposição\nFeira\nCurso\nEsporte\nOutro"],
+            ['key'=>'event_date','label'=>'Data','type'=>'date','section'=>'O evento','required'=>0],
             ['key'=>'event_time','label'=>'Horário de início','type'=>'time','section'=>'O evento','required'=>0],
             ['key'=>'event_end_date','label'=>'Até (se tiver mais dias)','type'=>'date','section'=>'O evento','required'=>0],
-            ['key'=>'event_description','label'=>'Sobre o evento','type'=>'textarea','section'=>'O evento','required'=>1],
-            ['key'=>'event_image','label'=>'Foto de divulgação','type'=>'file','section'=>'O evento','required'=>1],
-            ['key'=>'venue','label'=>'Local','type'=>'text','section'=>'Onde e quanto','required'=>1],
+            ['key'=>'event_description','label'=>'Sobre o evento','type'=>'textarea','section'=>'O evento','required'=>0],
+            ['key'=>'event_image','label'=>'Foto de divulgação','type'=>'file','section'=>'O evento','required'=>0],
+            ['key'=>'venue','label'=>'Local','type'=>'text','section'=>'Onde e quanto','required'=>0],
             ['key'=>'address','label'=>'Endereço','type'=>'text','section'=>'Onde e quanto','required'=>0],
             ['key'=>'neighborhood','label'=>'Bairro','type'=>'text','section'=>'Onde e quanto','required'=>0],
             ['key'=>'price','label'=>'Preço','type'=>'text','section'=>'Onde e quanto','required'=>0],
             ['key'=>'free_entry','label'=>'Entrada gratuita','type'=>'checkbox','section'=>'Onde e quanto','required'=>0],
             ['key'=>'ticket_url','label'=>'Link para comprar ingresso ou se inscrever','type'=>'url','section'=>'Onde e quanto','required'=>0],
-            ['key'=>'producer','label'=>'Produtora ou realizador','type'=>'text','section'=>'Quem produz','required'=>1],
+            ['key'=>'producer','label'=>'Produtora ou realizador','type'=>'text','section'=>'Quem produz','required'=>0],
             ['key'=>'producer_instagram','label'=>'Instagram da produtora','type'=>'text','section'=>'Quem produz','required'=>0],
-            ['key'=>'organizer_name','label'=>'Seu nome','type'=>'text','section'=>'Quem produz','required'=>1],
-            ['key'=>'organizer_email','label'=>'E-mail','type'=>'email','section'=>'Quem produz','required'=>1],
-            ['key'=>'organizer_whatsapp','label'=>'WhatsApp','type'=>'tel','section'=>'Quem produz','required'=>1],
-            ['key'=>'consent_truth','label'=>'Declaro que as informações são verdadeiras, que tenho direito de uso da foto e autorizo a publicação.','type'=>'checkbox','section'=>'Autorizações','required'=>1],
-            ['key'=>'consent_contact','label'=>'Autorizo o uso dos meus dados de contato somente para tratar deste evento.','type'=>'checkbox','section'=>'Autorizações','required'=>1],
+            ['key'=>'organizer_name','label'=>'Seu nome','type'=>'text','section'=>'Quem produz','required'=>0],
+            ['key'=>'organizer_email','label'=>'E-mail','type'=>'email','section'=>'Quem produz','required'=>0],
+            ['key'=>'organizer_whatsapp','label'=>'WhatsApp','type'=>'tel','section'=>'Quem produz','required'=>0],
+            ['key'=>'consent_truth','label'=>'Declaro que as informações são verdadeiras, que tenho direito de uso da foto e autorizo a publicação.','type'=>'checkbox','section'=>'Autorizações','required'=>0],
+            ['key'=>'consent_contact','label'=>'Autorizo o uso dos meus dados de contato somente para tratar deste evento.','type'=>'checkbox','section'=>'Autorizações','required'=>0],
         ];
     }
     public function get_form_fields(): array {
@@ -440,7 +563,7 @@ final class WPIE_Plugin {
             if($type==='url'&&$v!==''&&!wp_http_validate_url($v))wp_die(esc_html__('Informe uma URL válida.','wp-ingresso-evento'),400);$values[$key]=$v;
         }
         $title=$values['event_title']??'';$description=$values['event_description']??'';$date=$values['event_date']??'';$time=$values['event_time']??'';$start=$date?($date.' '.($time?:'00:00')):'';$venue=$values['venue']??'';$email=$values['organizer_email']??'';
-        if(!$title||!$description||!$start||!$venue||!is_email($email))wp_die(esc_html__('Os campos essenciais do evento estão incompletos.','wp-ingresso-evento'),400);
+        if(!$title)wp_die(esc_html__('Informe o nome do evento.','wp-ingresso-evento'),400);
         $status=(($settings['submission_mode']??'review')==='publish')?'publish':'pending';
         $id=wp_insert_post(['post_type'=>'wpie_event','post_status'=>$status,'post_title'=>$title,'post_content'=>$description,'post_author'=>get_current_user_id()],true);
         if(is_wp_error($id))wp_die(esc_html($id->get_error_message()),500);
