@@ -16,8 +16,10 @@ final class WPIE_Plugin {
         require_once WPIE_PATH . 'includes/class-wpie-extra-gateways.php';
         require_once WPIE_PATH . 'includes/class-wpie-commerce.php';
         require_once WPIE_PATH . 'includes/class-wpie-gateway-admin.php';
+        require_once WPIE_PATH . 'includes/class-wpie-editor-integrations.php';
         new WPIE_Commerce();
         new WPIE_Gateway_Admin();
+        new WPIE_Editor_Integrations();
         add_action('init', [$this, 'register_post_types']);
         add_action('init', [$this, 'register_shortcodes']);
         add_action('admin_menu', [$this, 'admin_menu']);
