@@ -167,7 +167,7 @@ final class WPIE_Gateway_Admin {
             ],
             'klavi' => [
                 'name' => 'Klavi',
-                'note' => 'A Klavi IP declara atuação como ITP e oferece pagamentos via Open Finance. Solicite ao time comercial a documentação de integração, credenciais, ambientes e parâmetros de webhook.',
+                'note' => 'A Klavi IP publica API de iniciação Pix/Open Finance, mas o uso em checkout de terceiros exige confirmação expressa do modelo comercial. Seus Termos (itens 4.2 e 8) limitam os serviços comuns ao usuário pagador, definem o recebedor como próprio usuário no Pix Automático e proíbem intermediação/subiniciação ou white-label sem autorização da Klavi. Não habilite este plugin como plataforma de subiniciação sem autorização formal específica, escopo de uso, modelo de recebedores e documentação técnica oficial para marketplace. A API de pagamentos é distinta da API Conecte de agregação de dados.',
                 'url' => 'https://www.klavi.ai/pagamentos-via-open-finance',
                 'base' => '',
             ],
@@ -230,10 +230,12 @@ final class WPIE_Gateway_Admin {
                 echo '<p><label>' . esc_html($label) . '<br><input class="regular-text" type="password" autocomplete="new-password" name="' . esc_attr($field) . '" value="" placeholder="' . esc_attr(!empty($p[$field]) ? 'Dado salvo — deixe vazio para manter' : 'Informado pelo parceiro, se aplicável') . '"></label></p>';
             }
             echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($p['contracted']), true, false) . '> Contrato comercial / onboarding aprovado</label></p>';
+            if ($key === 'klavi') { echo '<p><label><input type="checkbox" name="sub_initiation_authorized" value="1" ' . checked(!empty($p['sub_initiation_authorized']), true, false) . '> Autorização formal da Klavi para intermediação/subiniciação ou white-label neste marketplace, com escopo e recebedores documentados</label></p><p class="description">Exige autorização escrita emitida pela Klavi para o modelo multi-organizador do WP Ingresso Eventos. O registro não representa homologação técnica nem habilita checkout: o adaptador ainda não foi implementado.</p>'; }
             echo '<p><label><input type="checkbox" name="technical_reviewed" value="1" ' . checked(!empty($p['technical_reviewed']), true, false) . '> Credenciais e documentação recebidas e revisadas</label></p>';
             echo '<p><label><input type="checkbox" name="configuration_enabled" value="1" ' . checked(!empty($p['configuration_enabled']), true, false) . '> Permitir uso deste parceiro no checkout após cumprir todos os requisitos</label></p>';
             $adapter_ready = ($key === 'efi_bank' && class_exists('WPIE_Efi_Open_Finance'));
             echo '<p><strong>Estado da integração:</strong> ' . ($adapter_ready ? '<span style="color:#996800">Adaptador implementado; aguardando credenciais válidas, contrato, configuração e homologação real.</span>' : '<span style="color:#996800">Configuração administrativa disponível; adaptador de checkout ainda não implementado/homologado.</span>') . '</p>';
+            if ($key === 'klavi') { echo '<p><strong>Requisito específico Klavi:</strong> ' . esc_html(!empty($p['sub_initiation_authorized']) ? 'Autorização formal registrada no painel; ainda depende de validação documental e de adaptador/homologação.' : 'Bloqueio contratual: autorização formal para subiniciação/white-label ainda não registrada.') . '</p>'; }
             if ($key === 'efi_bank') { echo '<p>URL de retorno: <code>' . esc_html(rest_url('wpie/v1/efi-of-return')) . '</code><br>Webhook HMAC: <code>' . esc_html(rest_url('wpie/v1/efi-of-webhook')) . '</code></p>'; }
             submit_button('Salvar configuração ' . $partner['name']);
             echo '</form></div></details>';
@@ -253,6 +255,7 @@ final class WPIE_Gateway_Admin {
             'environment' => (($_POST['environment'] ?? '') === 'production') ? 'production' : 'sandbox',
             'api_base_url' => esc_url_raw(wp_unslash($_POST['api_base_url'] ?? '')),
             'contracted' => !empty($_POST['contracted']) ? 1 : 0,
+            'sub_initiation_authorized' => ($partner === 'klavi' && !empty($_POST['sub_initiation_authorized'])) ? 1 : 0,
             'technical_reviewed' => !empty($_POST['technical_reviewed']) ? 1 : 0,
             'configuration_enabled' => !empty($_POST['configuration_enabled']) ? 1 : 0,
         ];
