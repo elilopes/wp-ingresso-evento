@@ -69,6 +69,21 @@ check(!empty($GLOBALS['wp_options']['wpie_gateway_admin']['wepayments']['webhook
 $webhook_call = end($GLOBALS['http_calls']);
 check($webhook_call['args']['method'] === 'GET', 'Webhook registration performs a final verification query');
 
+$valid_payin = ['id'=>501,'invoice'=>'WPIE-77','amount'=>2500,'paid_amount'=>2500,'status'=>['id'=>4],'currency'=>['code'=>'BRL'],'merchant'=>['id'=>12],'payment_method'=>'pix'];
+check(WPIE_WEPayments::is_confirmed_payin($valid_payin,501,'WPIE-77',2500,12), 'Payin reconciliation accepts exact credited transaction');
+$wrong_payin = $valid_payin; $wrong_payin['amount'] = 2499;
+check(!WPIE_WEPayments::is_confirmed_payin($wrong_payin,501,'WPIE-77',2500,12), 'Payin reconciliation rejects amount mismatch');
+$wrong_payin = $valid_payin; $wrong_payin['merchant']['id'] = 99;
+check(!WPIE_WEPayments::is_confirmed_payin($wrong_payin,501,'WPIE-77',2500,12), 'Payin reconciliation rejects merchant mismatch');
+$wrong_payin = $valid_payin; $wrong_payin['status']['id'] = 1;
+check(!WPIE_WEPayments::is_confirmed_payin($wrong_payin,501,'WPIE-77',2500,12), 'Payin reconciliation rejects non-final status');
+$valid_payout = ['id'=>901,'invoice'=>'WPIE-PAYOUT-77','amount'=>1250,'merchant_id'=>12,'status'=>['id'=>3]];
+check(WPIE_WEPayments::is_paid_payout($valid_payout,901,'WPIE-PAYOUT-77',1250,12), 'Payout reconciliation accepts final paid transaction');
+$wrong_payout = $valid_payout; $wrong_payout['amount'] = 1249;
+check(!WPIE_WEPayments::is_paid_payout($wrong_payout,901,'WPIE-PAYOUT-77',1250,12), 'Payout reconciliation rejects amount mismatch');
+$wrong_payout = $valid_payout; $wrong_payout['status']['id'] = 2;
+check(!WPIE_WEPayments::is_paid_payout($wrong_payout,901,'WPIE-PAYOUT-77',1250,12), 'Payout reconciliation rejects non-final status');
+
 $timestamp = (string) time();
 $raw = '{"event":"payin"}';
 $signature = hash_hmac('sha256', $raw . $timestamp, 'sandbox-secret');
