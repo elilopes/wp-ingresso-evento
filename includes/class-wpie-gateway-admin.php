@@ -168,7 +168,7 @@ final class WPIE_Gateway_Admin {
             ],
             'klavi' => [
                 'name' => 'Klavi',
-                'note' => 'A Klavi IP publica API de iniciação Pix/Open Finance, mas o uso em checkout de terceiros exige confirmação expressa do modelo comercial. Seus Termos (itens 4.2 e 8) limitam os serviços comuns ao usuário pagador, definem o recebedor como próprio usuário no Pix Automático e proíbem intermediação/subiniciação ou white-label sem autorização da Klavi. Não habilite este plugin como plataforma de subiniciação sem autorização formal específica, escopo de uso, modelo de recebedores e documentação técnica oficial para marketplace. A API de pagamentos é distinta da API Conecte de agregação de dados.',
+                'note' => 'A Klavi publica API específica de iniciação Pix instantânea (distinta da API Conecte de agregação de dados), com autenticação JWT, seleção da instituição, criação da iniciação e consulta de status. Os Termos, itens 4.2 e 8, restringem os serviços comuns ao usuário pagador e vedam intermediação/subiniciação, revenda ou white-label sem autorização expressa. A API permite informar chave Pix do recebedor, mas não documenta split. Exija autorização formal para checkout de terceiro e marketplace multi-organizador, além de confirmação do recebedor, liquidação e eventos antes do adaptador.',
                 'url' => 'https://www.klavi.ai/pagamentos-via-open-finance',
                 'base' => '',
             ],
@@ -180,8 +180,8 @@ final class WPIE_Gateway_Admin {
             ],
             'wepayout' => [
                 'name' => 'WePayOut',
-                'note' => 'A We Pay Out Instituição de Pagamento consta entre as ITPs habilitadas. A disponibilidade de API comercial, documentação, sandbox e credenciais deve ser confirmada diretamente com o parceiro.',
-                'url' => 'https://finsidersbrasil.com.br/economia-open/klavi-trio-e-wepayout-recebem-sinal-verde-para-operar-como-itp-no-open-finance/',
+                'note' => 'A documentação pública atual da WEpayments descreve Payin Pix/ boleto/Automático, Payout Pix/TED, onboarding empresarial e hierarquia de merchants. O Payin aceita merchant_id quando há múltiplas contas sob a mesma estrutura; o valor é creditado na wallet do merchant. A documentação consultada não apresenta endpoint específico de iniciação Open Finance ITP nem comprova split automático. Confirmar com o parceiro o produto contratado, subcontas, destino/liquidação, taxas, limites e API ITP antes de implementar.',
+                'url' => 'https://docs.wepayout.co/',
                 'base' => '',
             ],
             'trio' => [
@@ -225,17 +225,57 @@ final class WPIE_Gateway_Admin {
             } else {
                 if ($key === 'iniciador') {
                     echo '<p class="description">A URL base não deve ser preenchida por inferência. Será cadastrada somente após o Iniciador entregar a especificação B2B oficial e confirmar os ambientes. Nenhum endpoint público genérico do Open Finance será tratado como endpoint privado do parceiro.</p>';
+                } elseif ($key === 'klavi') {
+                    echo '<p class="description">Hosts oficiais da API de iniciação: sandbox <code>https://api-sandbox.klavi.ai</code>, testing <code>https://api-testing.klavi.ai</code> e produção <code>https://api.klavi.ai</code>. O plugin não permite host personalizado.</p>';
+                    echo '<p><label>Access Key da Klavi<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($p['client_id']) ? 'Access Key salva — deixe vazio para manter' : 'Access Key') . '"></label></p>';
+                    echo '<p><label>Secret Key da Klavi<br><input class="regular-text" type="password" autocomplete="new-password" name="client_secret" value="" placeholder="' . esc_attr(!empty($p['client_secret']) ? 'Secret Key salva — deixe vazio para manter' : 'Secret Key') . '"></label></p>';
+                } elseif ($key === 'wepayout') {
+                    echo '<p class="description">A WEpayments documenta hosts diferentes por produto/versão. Os hosts e rotas definitivos devem ser fixados no adaptador após confirmação formal do parceiro; não informe uma URL arbitrária aqui.</p>';
                 } else {
                     echo '<p><label>URL base da API fornecida pelo parceiro (opcional)<br><input class="regular-text" type="url" name="api_base_url" value="' . esc_attr($p['api_base_url'] ?? '') . '" placeholder="https://..."></label></p>';
+                    echo '<p><label>Client ID / identificador OAuth<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($p['client_id']) ? 'Credencial salva — deixe vazio para manter' : 'Informado pelo parceiro') . '"></label></p>';
+                    echo '<p><label>Client Secret / segredo OAuth<br><input class="regular-text" type="password" autocomplete="new-password" name="client_secret" value="" placeholder="' . esc_attr(!empty($p['client_secret']) ? 'Credencial salva — deixe vazio para manter' : 'Informado pelo parceiro') . '"></label></p>';
                 }
-                echo '<p><label>Client ID / identificador OAuth<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($p['client_id']) ? 'Credencial salva — deixe vazio para manter' : 'Informado pelo parceiro') . '"></label></p>';
-                echo '<p><label>Client Secret / segredo OAuth<br><input class="regular-text" type="password" autocomplete="new-password" name="client_secret" value="" placeholder="' . esc_attr(!empty($p['client_secret']) ? 'Credencial salva — deixe vazio para manter' : 'Informado pelo parceiro') . '"></label></p>';
             }
             foreach (['api_key'=>'API Key / Access Token','webhook_secret'=>'Segredo do webhook (notification_secret)','notification_key'=>'Chave HMAC do webhook (notification_key)','account_id'=>($key === 'trio' ? 'Trio bank_account_id da conta operacional' : 'ID da conta / recebedor / merchant'),'tenant_id'=>'ID do tenant / aplicação'] as $field=>$label) {
                 echo '<p><label>' . esc_html($label) . '<br><input class="regular-text" type="password" autocomplete="new-password" name="' . esc_attr($field) . '" value="" placeholder="' . esc_attr(!empty($p[$field]) ? 'Dado salvo — deixe vazio para manter' : 'Informado pelo parceiro, se aplicável') . '"></label></p>';
             }
             echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($p['contracted']), true, false) . '> Contrato comercial / onboarding aprovado</label></p>';
-            if ($key === 'klavi') { echo '<p><label><input type="checkbox" name="sub_initiation_authorized" value="1" ' . checked(!empty($p['sub_initiation_authorized']), true, false) . '> Autorização formal da Klavi para intermediação/subiniciação ou white-label neste marketplace, com escopo e recebedores documentados</label></p><p class="description">Exige autorização escrita emitida pela Klavi para o modelo multi-organizador do WP Ingresso Eventos. O registro não representa homologação técnica nem habilita checkout: o adaptador ainda não foi implementado.</p>'; }
+            if ($key === 'klavi') {
+                echo '<fieldset style="border:1px solid #c3c4c7;padding:10px 14px;margin:14px 0"><legend><strong>Checklist Klavi — iniciação Pix em marketplace</strong></legend>';
+                echo '<p class="description">A API instantânea pública está documentada; os itens abaixo registram a validação específica do contrato e do fluxo multi-organizador. Marque somente com evidência do parceiro.</p>';
+                $klavi_requirements = [
+                    'sub_initiation_authorized' => 'Autorização expressa para intermediação/subiniciação ou white-label neste marketplace',
+                    'klavi_api_scope_confirmed' => 'Escopo da API instantânea e jornada híbrida/JSR confirmados para checkout de terceiro',
+                    'klavi_sandbox_confirmed' => 'Credenciais e homologação sandbox/testes recebidas',
+                    'klavi_recipient_model_confirmed' => 'Uso da chave Pix e identificação de cada organizador como recebedor aprovado',
+                    'klavi_settlement_confirmed' => 'Destino do crédito, conciliação, taxas e ausência/presença de split formalmente definidos',
+                    'klavi_status_events_confirmed' => 'Consulta de status, callbacks/eventos, assinatura e estados finais documentados',
+                    'klavi_limits_liability_confirmed' => 'Limites por jornada, devoluções, responsabilidades e política de risco revisados',
+                ];
+                foreach ($klavi_requirements as $field => $label) {
+                    echo '<p><label><input type="checkbox" name="' . esc_attr($field) . '" value="1" ' . checked(!empty($p[$field]), true, false) . '> ' . esc_html($label) . '</label></p>';
+                }
+                echo '</fieldset>';
+            }
+            if ($key === 'wepayout') {
+                $wepayout_requirements = [
+                    'wepayout_contract_marketplace' => 'Contrato autoriza marketplace, cobrança de terceiros e subcontas de organizadores',
+                    'wepayout_openfinance_api_confirmed' => 'API B2B específica de iniciação Open Finance (não apenas Pix QR Payin) recebida e validada',
+                    'wepayout_merchant_hierarchy_confirmed' => 'Hierarquia merchant/submerchant, parent_id e merchant_id confirmada para cada organizador',
+                    'wepayout_payin_settlement_confirmed' => 'Destino do Payin, wallet, titularidade e prazo de liquidação por organizador confirmados',
+                    'wepayout_split_fee_confirmed' => 'Split/markup, taxa da plataforma, retenção e repasse autorizados e documentados',
+                    'wepayout_payout_rules_confirmed' => 'Payout, devoluções, estornos e reconciliação financeira documentados',
+                    'wepayout_webhook_hmac_confirmed' => 'Webhooks de Payin/Payout e assinatura HMAC-SHA256 validados',
+                    'wepayout_sandbox_confirmed' => 'Credenciais, contas de teste e homologação ponta a ponta recebidas',
+                ];
+                echo '<fieldset style="border:1px solid #c3c4c7;padding:10px 14px;margin:14px 0"><legend><strong>Checklist WEpayments — marketplace e Open Finance</strong></legend>';
+                echo '<p class="description">A documentação pública já cobre Payin/Payout e onboarding; isso não prova que a API de iniciação Open Finance esteja incluída no contrato. Marque apenas após confirmação documental.</p>';
+                foreach ($wepayout_requirements as $field => $label) {
+                    echo '<p><label><input type="checkbox" name="' . esc_attr($field) . '" value="1" ' . checked(!empty($p[$field]), true, false) . '> ' . esc_html($label) . '</label></p>';
+                }
+                echo '</fieldset>';
+            }
             if ($key === 'iniciador') {
                 echo '<p><label><input type="checkbox" name="white_label_authorized" value="1" ' . checked(!empty($p['white_label_authorized']), true, false) . '> Contrato e autorização white-label para marketplace multi-organizador confirmados pelo Iniciador</label></p>';
                 $iniciador_requirements = [
@@ -259,7 +299,18 @@ final class WPIE_Gateway_Admin {
             echo '<p><label><input type="checkbox" name="configuration_enabled" value="1" ' . checked(!empty($p['configuration_enabled']), true, false) . '> Permitir uso deste parceiro no checkout após cumprir todos os requisitos</label></p>';
             $adapter_ready = ($key === 'efi_bank' && class_exists('WPIE_Efi_Open_Finance')) || ($key === 'trio' && class_exists('WPIE_Trio'));
             echo '<p><strong>Estado da integração:</strong> ' . ($adapter_ready ? '<span style="color:#996800">Adaptador implementado; aguardando credenciais válidas, contrato, configuração e homologação real.</span>' : '<span style="color:#996800">Configuração administrativa disponível; adaptador de checkout ainda não implementado/homologado.</span>') . '</p>';
-            if ($key === 'klavi') { echo '<p><strong>Requisito específico Klavi:</strong> ' . esc_html(!empty($p['sub_initiation_authorized']) ? 'Autorização formal registrada no painel; ainda depende de validação documental e de adaptador/homologação.' : 'Bloqueio contratual: autorização formal para subiniciação/white-label ainda não registrada.') . '</p>'; }
+            if ($key === 'klavi') {
+                $required_flags = ['sub_initiation_authorized','klavi_api_scope_confirmed','klavi_sandbox_confirmed','klavi_recipient_model_confirmed','klavi_settlement_confirmed','klavi_status_events_confirmed','klavi_limits_liability_confirmed'];
+                $completed_flags = count(array_filter($required_flags, static function($field) use ($p) { return !empty($p[$field]); }));
+                echo '<p><strong>Checklist Klavi:</strong> ' . esc_html($completed_flags . '/' . count($required_flags) . ' requisitos registrados.') . '</p>';
+                echo '<p><strong>Bloqueio de checkout:</strong> não existe adaptador Klavi neste plugin. A API pública de iniciação não autoriza automaticamente subiniciação/white-label; o checkout permanece bloqueado até autorização, implementação e homologação.</p>';
+            }
+            if ($key === 'wepayout') {
+                $required_flags = ['wepayout_contract_marketplace','wepayout_openfinance_api_confirmed','wepayout_merchant_hierarchy_confirmed','wepayout_payin_settlement_confirmed','wepayout_split_fee_confirmed','wepayout_payout_rules_confirmed','wepayout_webhook_hmac_confirmed','wepayout_sandbox_confirmed'];
+                $completed_flags = count(array_filter($required_flags, static function($field) use ($p) { return !empty($p[$field]); }));
+                echo '<p><strong>Checklist WEpayments:</strong> ' . esc_html($completed_flags . '/' . count($required_flags) . ' requisitos registrados.') . '</p>';
+                echo '<p><strong>Bloqueio de checkout Open Finance:</strong> a documentação pública consultada cobre Payin/Payout, mas não apresenta endpoint específico de iniciação ITP. Não existe adaptador WEpayments neste plugin; não confundir Pix QR tradicional com iniciação Open Finance.</p>';
+            }
             if ($key === 'iniciador') {
                 $required_flags = ['white_label_authorized','b2b_spec_received','license_model_confirmed','sandbox_access_confirmed','consent_flow_confirmed','recipient_model_confirmed','settlement_split_confirmed','webhook_contract_confirmed'];
                 $completed_flags = count(array_filter($required_flags, static function($field) use ($p) { return !empty($p[$field]); }));
@@ -287,6 +338,20 @@ final class WPIE_Gateway_Admin {
             'api_base_url' => esc_url_raw(wp_unslash($_POST['api_base_url'] ?? '')),
             'contracted' => !empty($_POST['contracted']) ? 1 : 0,
             'sub_initiation_authorized' => ($partner === 'klavi' && !empty($_POST['sub_initiation_authorized'])) ? 1 : 0,
+            'klavi_api_scope_confirmed' => ($partner === 'klavi' && !empty($_POST['klavi_api_scope_confirmed'])) ? 1 : 0,
+            'klavi_sandbox_confirmed' => ($partner === 'klavi' && !empty($_POST['klavi_sandbox_confirmed'])) ? 1 : 0,
+            'klavi_recipient_model_confirmed' => ($partner === 'klavi' && !empty($_POST['klavi_recipient_model_confirmed'])) ? 1 : 0,
+            'klavi_settlement_confirmed' => ($partner === 'klavi' && !empty($_POST['klavi_settlement_confirmed'])) ? 1 : 0,
+            'klavi_status_events_confirmed' => ($partner === 'klavi' && !empty($_POST['klavi_status_events_confirmed'])) ? 1 : 0,
+            'klavi_limits_liability_confirmed' => ($partner === 'klavi' && !empty($_POST['klavi_limits_liability_confirmed'])) ? 1 : 0,
+            'wepayout_contract_marketplace' => ($partner === 'wepayout' && !empty($_POST['wepayout_contract_marketplace'])) ? 1 : 0,
+            'wepayout_openfinance_api_confirmed' => ($partner === 'wepayout' && !empty($_POST['wepayout_openfinance_api_confirmed'])) ? 1 : 0,
+            'wepayout_merchant_hierarchy_confirmed' => ($partner === 'wepayout' && !empty($_POST['wepayout_merchant_hierarchy_confirmed'])) ? 1 : 0,
+            'wepayout_payin_settlement_confirmed' => ($partner === 'wepayout' && !empty($_POST['wepayout_payin_settlement_confirmed'])) ? 1 : 0,
+            'wepayout_split_fee_confirmed' => ($partner === 'wepayout' && !empty($_POST['wepayout_split_fee_confirmed'])) ? 1 : 0,
+            'wepayout_payout_rules_confirmed' => ($partner === 'wepayout' && !empty($_POST['wepayout_payout_rules_confirmed'])) ? 1 : 0,
+            'wepayout_webhook_hmac_confirmed' => ($partner === 'wepayout' && !empty($_POST['wepayout_webhook_hmac_confirmed'])) ? 1 : 0,
+            'wepayout_sandbox_confirmed' => ($partner === 'wepayout' && !empty($_POST['wepayout_sandbox_confirmed'])) ? 1 : 0,
             'white_label_authorized' => ($partner === 'iniciador' && !empty($_POST['white_label_authorized'])) ? 1 : 0,
             'b2b_spec_received' => ($partner === 'iniciador' && !empty($_POST['b2b_spec_received'])) ? 1 : 0,
             'license_model_confirmed' => ($partner === 'iniciador' && !empty($_POST['license_model_confirmed'])) ? 1 : 0,
