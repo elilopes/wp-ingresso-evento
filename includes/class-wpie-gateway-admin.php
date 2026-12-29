@@ -231,7 +231,7 @@ final class WPIE_Gateway_Admin {
             }
             echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($p['contracted']), true, false) . '> Contrato comercial / onboarding aprovado</label></p>';
             echo '<p><label><input type="checkbox" name="technical_reviewed" value="1" ' . checked(!empty($p['technical_reviewed']), true, false) . '> Credenciais e documentação recebidas e revisadas</label></p>';
-            echo '<p><label><input type="checkbox" name="configuration_enabled" value="1" ' . checked(!empty($p['configuration_enabled']), true, false) . '> Manter configuração deste parceiro ativa (não habilita checkout)</label></p>';
+            echo '<p><label><input type="checkbox" name="configuration_enabled" value="1" ' . checked(!empty($p['configuration_enabled']), true, false) . '> Permitir uso deste parceiro no checkout após cumprir todos os requisitos</label></p>';
             $adapter_ready = ($key === 'efi_bank' && class_exists('WPIE_Efi_Open_Finance'));
             echo '<p><strong>Estado da integração:</strong> ' . ($adapter_ready ? '<span style="color:#996800">Adaptador implementado; aguardando credenciais válidas, contrato, configuração e homologação real.</span>' : '<span style="color:#996800">Configuração administrativa disponível; adaptador de checkout ainda não implementado/homologado.</span>') . '</p>';
             if ($key === 'efi_bank') { echo '<p>URL de retorno: <code>' . esc_html(rest_url('wpie/v1/efi-of-return')) . '</code><br>Webhook HMAC: <code>' . esc_html(rest_url('wpie/v1/efi-of-webhook')) . '</code></p>'; }
