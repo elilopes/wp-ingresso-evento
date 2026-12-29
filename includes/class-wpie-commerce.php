@@ -377,11 +377,12 @@ final class WPIE_Commerce {
         $table_cells = array_filter($cells, static fn($kind) => $kind === 'table');
         ob_start();
         echo '<section class="wpie-public-seating-map" aria-labelledby="wpie-public-map-title">';
+        echo '<style>.wpie-public-seating-map{margin:2rem 0;padding:1.25rem;border:1px solid #d1d5db;border-radius:12px;background:#fff}.wpie-public-map-description{color:#475569}.wpie-public-map-scroll{max-width:100%;overflow-x:auto;padding:12px;background:#f1f5f9;border-radius:8px}.wpie-public-map-grid{display:grid;gap:6px;min-width:max-content}.wpie-public-map-cell{display:flex;align-items:center;justify-content:center;min-width:34px;min-height:38px;padding:2px;border:1px solid #cbd5e1;border-radius:5px;background:#fff;font-size:10px}.wpie-public-map-cell.is-table{min-height:42px;border:2px solid #60a5fa;border-radius:50%;background:#dbeafe;color:#1e3a8a;font-weight:700}.wpie-public-map-cell.is-stage{background:#334155;border-color:#1e293b;color:#fff}.wpie-public-map-cell.is-dance{background:#fce7f3;border-color:#ec4899;color:#9d174d}.wpie-public-map-legend{display:flex;flex-wrap:wrap;gap:1rem;margin-top:12px}.wpie-public-map-legend span{display:inline-flex;align-items:center;gap:6px;font-size:.9rem}.wpie-public-map-legend i{display:inline-block;width:14px;height:14px;border:1px solid #94a3b8;border-radius:3px;background:#fff}.wpie-public-map-legend i.is-table{border:2px solid #60a5fa;border-radius:50%;background:#dbeafe}.wpie-public-map-legend i.is-stage{background:#334155}.wpie-public-map-legend i.is-dance{background:#fce7f3;border-color:#ec4899}</style>';
         echo '<h2 id="wpie-public-map-title">' . esc_html__('Mapa de mesas', 'wp-ingresso-evento') . '</h2>';
         if (!$table_cells) {
             echo '<p>' . esc_html__('A disposição do salão ainda não possui mesas configuradas. A organização deve configurar o mapa no painel do evento.', 'wp-ingresso-evento') . '</p>';
         } else {
-            echo '<p class="wpie-public-map-description">' . esc_html__('Visualização da disposição do salão. Selecione a mesa desejada nas opções de compra.', 'wp-ingresso-evento') . '</p>';
+            echo '<p class="wpie-public-map-description">' . esc_html__('Visualização ilustrativa da disposição do salão. A compra continua sendo feita pela quantidade do setor de mesas.', 'wp-ingresso-evento') . '</p>';
             echo '<div class="wpie-public-map-scroll"><div class="wpie-public-map-grid" style="grid-template-columns:repeat(' . esc_attr($cols) . ',minmax(34px,1fr))">';
             for ($r = 0; $r < $rows; $r++) {
                 for ($col = 0; $col < $cols; $col++) {
