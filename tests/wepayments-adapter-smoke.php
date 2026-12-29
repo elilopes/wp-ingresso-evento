@@ -15,7 +15,7 @@ function get_option($key, $default = false) { return $GLOBALS['wp_options'][$key
 function update_option($key, $value, $autoload = null) { $GLOBALS['wp_options'][$key] = $value; return true; }
 function get_post_meta($id, $key, $single = false) { return $GLOBALS['post_meta'][$id][$key] ?? ''; }
 function update_post_meta($id, $key, $value) { $GLOBALS['post_meta'][$id][$key] = $value; return true; }
-function get_post_type($id) { return $id === 77 ? 'wpie_order' : false; }
+function get_post_type($id) { return in_array($id, [77, 78], true) ? 'wpie_order' : false; }
 function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
 function wp_remote_request($url, $args = []) {
     $GLOBALS['http_calls'][] = ['url' => $url, 'args' => $args];
@@ -77,12 +77,30 @@ $wrong_payin = $valid_payin; $wrong_payin['merchant']['id'] = 99;
 check(!WPIE_WEPayments::is_confirmed_payin($wrong_payin,501,'WPIE-77',2500,12), 'Payin reconciliation rejects merchant mismatch');
 $wrong_payin = $valid_payin; $wrong_payin['status']['id'] = 1;
 check(!WPIE_WEPayments::is_confirmed_payin($wrong_payin,501,'WPIE-77',2500,12), 'Payin reconciliation rejects non-final status');
+$wrong_payin = $valid_payin; $wrong_payin['id'] = 502;
+check(!WPIE_WEPayments::is_confirmed_payin($wrong_payin,501,'WPIE-77',2500,12), 'Payin reconciliation rejects provider ID mismatch');
+$wrong_payin = $valid_payin; $wrong_payin['invoice'] = 'WPIE-78';
+check(!WPIE_WEPayments::is_confirmed_payin($wrong_payin,501,'WPIE-77',2500,12), 'Payin reconciliation rejects invoice mismatch');
+$wrong_payin = $valid_payin; $wrong_payin['paid_amount'] = 2499;
+check(!WPIE_WEPayments::is_confirmed_payin($wrong_payin,501,'WPIE-77',2500,12), 'Payin reconciliation rejects underpayment');
+$wrong_payin = $valid_payin; $wrong_payin['currency']['code'] = 'USD';
+check(!WPIE_WEPayments::is_confirmed_payin($wrong_payin,501,'WPIE-77',2500,12), 'Payin reconciliation rejects currency mismatch');
+$wrong_payin = $valid_payin; $wrong_payin['payment_method'] = 'boleto';
+check(!WPIE_WEPayments::is_confirmed_payin($wrong_payin,501,'WPIE-77',2500,12), 'Payin reconciliation rejects non-Pix payment');
+
 $valid_payout = ['id'=>901,'invoice'=>'WPIE-PAYOUT-77','amount'=>1250,'merchant_id'=>12,'status'=>['id'=>3]];
 check(WPIE_WEPayments::is_paid_payout($valid_payout,901,'WPIE-PAYOUT-77',1250,12), 'Payout reconciliation accepts final paid transaction');
 $wrong_payout = $valid_payout; $wrong_payout['amount'] = 1249;
 check(!WPIE_WEPayments::is_paid_payout($wrong_payout,901,'WPIE-PAYOUT-77',1250,12), 'Payout reconciliation rejects amount mismatch');
 $wrong_payout = $valid_payout; $wrong_payout['status']['id'] = 2;
 check(!WPIE_WEPayments::is_paid_payout($wrong_payout,901,'WPIE-PAYOUT-77',1250,12), 'Payout reconciliation rejects non-final status');
+$wrong_payout = $valid_payout; $wrong_payout['id'] = 902;
+check(!WPIE_WEPayments::is_paid_payout($wrong_payout,901,'WPIE-PAYOUT-77',1250,12), 'Payout reconciliation rejects provider ID mismatch');
+$wrong_payout = $valid_payout; $wrong_payout['invoice'] = 'WPIE-PAYOUT-78';
+check(!WPIE_WEPayments::is_paid_payout($wrong_payout,901,'WPIE-PAYOUT-77',1250,12), 'Payout reconciliation rejects invoice mismatch');
+$wrong_payout = $valid_payout; $wrong_payout['merchant_id'] = 99;
+check(!WPIE_WEPayments::is_paid_payout($wrong_payout,901,'WPIE-PAYOUT-77',1250,12), 'Payout reconciliation rejects merchant mismatch');
+
 
 $timestamp = (string) time();
 $raw = '{"event":"payin"}';
@@ -128,5 +146,15 @@ $lookup = WPIE_WEPayments::get_payout(901);
 check(is_array($lookup) && (int)$lookup['id'] === 901, 'Payout status lookup returns provider response');
 $last = end($GLOBALS['http_calls']);
 check(str_ends_with($last['url'], '/v2/payout/payments/901'), 'Payout lookup uses documented unique-payment endpoint');
+
+
+$GLOBALS['http_responses'][] = response(['message' => 'temporary provider failure'], 503);
+$uncertain = WPIE_WEPayments::create_payout(78, 12, 1250, 'Beneficiario Teste', '12345678901', 'teste@example.test');
+check($uncertain instanceof WP_Error, 'Payout API failure is surfaced without assuming transfer failure');
+check(($GLOBALS['post_meta'][78]['_wpie_wepayments_payout_status'] ?? '') === 'request_error_manual_reconciliation_required', 'Uncertain Payout outcome is marked for manual reconciliation');
+$before_retry = count($GLOBALS['http_calls']);
+$retry = WPIE_WEPayments::create_payout(78, 12, 1250, 'Beneficiario Teste', '12345678901', 'teste@example.test');
+check($retry instanceof WP_Error && $retry->get_error_code() === 'wpie_wepayments_payout_duplicate', 'Uncertain Payout cannot be blindly retried');
+check(count($GLOBALS['http_calls']) === $before_retry, 'Blocked uncertain Payout retry makes no second provider request');
 
 echo "All WEpayments deterministic smoke tests passed. No external API was contacted.\n";
