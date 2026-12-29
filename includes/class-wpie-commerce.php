@@ -124,6 +124,49 @@ final class WPIE_Commerce {
             echo esc_textarea(implode(' | ', [$sector['key'], $sector['name'], $sector['kind'], number_format((float)$sector['price'], 2, '.', ''), (int)$sector['capacity']])) . "\n";
         }
         echo '</textarea><p class="description">' . esc_html__('Exemplos: popular | Popular | ingresso | 50.00 | 500; camarote-grupo | Camarote grupo | mesa | 800.00 | 20. Os preços são por ingresso ou por mesa.', 'wp-ingresso-evento') . '</p>';
+        $layout = get_post_meta($post->ID, '_wpie_event_layout', true);
+        if (!is_array($layout)) $layout = [];
+        $rows = max(1, min(30, (int)($layout['rows'] ?? 8)));
+        $cols = max(1, min(30, (int)($layout['cols'] ?? 12)));
+        $cells = is_array($layout['cells'] ?? null) ? $layout['cells'] : [];
+        if (($layout['mode'] ?? 'grid') === 'automatic') {
+            $cells = [];
+            $sw = max(1, min(12, (int)($layout['stage_width'] ?? 3))); $sh = max(1, min(8, (int)($layout['stage_height'] ?? 1)));
+            $sp = $layout['stage_position'] ?? 'top';
+            $sr = $sp === 'top' ? 0 : ($sp === 'bottom' ? max(0, $rows-$sh) : (int)floor(($rows-$sh)/2));
+            $sc = $sp === 'left' ? 0 : ($sp === 'right' ? max(0, $cols-$sw) : (int)floor(($cols-$sw)/2));
+            for ($r=$sr; $r<min($rows,$sr+$sh); $r++) for ($c=$sc; $c<min($cols,$sc+$sw); $c++) $cells[$r.','.$c]='stage';
+            if (!empty($layout['dance_enabled'])) {
+                $dw=max(1,min($cols,(int)($layout['dance_width']??4))); $dh=max(1,min($rows,(int)($layout['dance_height']??2)));
+                $dp=$layout['dance_position']??'center'; $dr=$dp==='front'?max(0,$rows-$dh-1):($dp==='back'?1:(int)floor(($rows-$dh)/2));
+                $dc=$dp==='left'?1:($dp==='right'?max(0,$cols-$dw-1):(int)floor(($cols-$dw)/2));
+                for($r=$dr;$r<min($rows,$dr+$dh);$r++) for($c=$dc;$c<min($cols,$dc+$dw);$c++) $cells[$r.','.$c]='dance';
+            }
+            $target=max(0,min(400,(int)($layout['table_rows']??3)*(int)($layout['table_cols']??4))); $placed=0;
+            for($r=0;$r<$rows&&$placed<$target;$r++) for($c=0;$c<$cols&&$placed<$target;$c++){
+                $key=$r.','.$c; if(isset($cells[$key])||$r%2!==0||$c%2!==0) continue;
+                if(!empty($layout['tables_around_dance'])&&!empty($layout['dance_enabled'])&&abs($r-(int)floor($rows/2))<=2&&abs($c-(int)floor($cols/2))<=3) continue;
+                $cells[$key]='table'; $placed++;
+            }
+        }
+        $table_cells=array_filter($cells,static fn($kind)=>$kind==='table');
+        echo '<div class="wpie-admin-sales-map" data-sales-map'.($mode==='tickets'?' hidden':'').'><h3>'.esc_html__('Mapa de mesas do evento','wp-ingresso-evento').'</h3>';
+        if (!$table_cells) {
+            echo '<p class="notice notice-warning inline">'.esc_html__('Nenhuma mesa foi encontrada. Configure as mesas na caixa “Disposição do espaço e das mesas” e atualize o evento.','wp-ingresso-evento').'</p>';
+            echo '<p><a class="button" href="#wpie-layout-editor">'.esc_html__('Ir para disposição do salão','wp-ingresso-evento').'</a></p>';
+        } else {
+            echo '<p class="description">'.sprintf(esc_html__('%d mesas identificadas na disposição salva.','wp-ingresso-evento'),count($table_cells)).'</p>';
+            echo '<div class="wpie-sales-map-grid" style="grid-template-columns:repeat('.esc_attr($cols).',minmax(22px,1fr))">';
+            for($r=0;$r<$rows;$r++) for($c=0;$c<$cols;$c++){
+                $kind=$cells[$r.','.$c]??''; $class=$kind==='table'?'is-table':($kind==='stage'?'is-stage':($kind==='dance'?'is-dance':'is-empty'));
+                $symbol=$kind==='table'?'M':($kind==='stage'?'PALCO':($kind==='dance'?'DANÇA':''));
+                echo '<span class="wpie-sales-map-cell '.esc_attr($class).'">'.esc_html($symbol).'</span>';
+            }
+            echo '</div><p class="wpie-sales-map-legend">M = Mesa &nbsp; | &nbsp; PALCO = Palco &nbsp; | &nbsp; DANÇA = Pista</p>';
+        }
+        echo '</div>';
+        echo '<style>.wpie-admin-sales-map{margin:18px 0;padding:16px;background:#f6f7f7;border:1px solid #c3c4c7;border-radius:6px}.wpie-admin-sales-map[hidden]{display:none!important}.wpie-sales-map-grid{display:grid;gap:4px;max-width:100%;overflow:auto;padding:10px;background:#e8e5df;border-radius:5px}.wpie-sales-map-cell{min-width:0;min-height:27px;display:flex;align-items:center;justify-content:center;border:1px solid #d0d0d0;border-radius:4px;background:#fff;font-size:9px;overflow:hidden}.wpie-sales-map-cell.is-table{min-height:32px;margin:2px;border-radius:50%;background:#dbeafe;border:2px solid #60a5fa;color:#1e3a8a;font-weight:700}.wpie-sales-map-cell.is-stage{background:#334155;color:#fff;border-color:#1e293b}.wpie-sales-map-cell.is-dance{background:#fce7f3;border-color:#ec4899;color:#9d174d}</style>';
+        echo '<script>(function(){const s=document.querySelector("select[name=wpie_sales_mode]"),m=document.querySelector("[data-sales-map]");if(!s||!m||m.dataset.bound)return;m.dataset.bound="1";const f=()=>m.hidden=s.value==="tickets";s.addEventListener("change",f);f()})();</script>';
     }
 
     public function save_event_metabox(int $post_id): void {
