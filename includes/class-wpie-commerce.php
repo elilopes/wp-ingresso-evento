@@ -471,8 +471,8 @@ final class WPIE_Commerce {
                         $table_number++;
                         $table_state = $unavailable_tables[$table_number] ?? '';
                         $is_unavailable = $table_state !== '';
-                        $state_class = $table_state === 'sold' ? ' is-sold' : ($table_state === 'reserved' ? ' is-reserved' : '');
-                        $state_label = $table_state === 'sold' ? __('vendida', 'wp-ingresso-evento') : ($table_state === 'reserved' ? __('reservada temporariamente', 'wp-ingresso-evento') : __('disponível', 'wp-ingresso-evento'));
+                        $state_class = $table_state === 'sold' ? ' is-sold' : (in_array($table_state, ['reserved','confirming'], true) ? ' is-reserved' : '');
+                        $state_label = $table_state === 'sold' ? __('vendida', 'wp-ingresso-evento') : (in_array($table_state, ['reserved','confirming'], true) ? __('reservada temporariamente', 'wp-ingresso-evento') : __('disponível', 'wp-ingresso-evento'));
                         echo '<button type="button" class="wpie-public-map-cell is-table' . esc_attr($state_class) . '" data-table-number="' . esc_attr($table_number) . '" aria-pressed="false" aria-label="' . esc_attr(sprintf(__('Mesa %1$d: %2$s', 'wp-ingresso-evento'), $table_number, $state_label)) . '"' . disabled($is_unavailable, true, false) . '>' . esc_html((string)$table_number) . '</button>';
                     } else {
                         $symbol = $kind === 'stage' ? esc_html__('PALCO', 'wp-ingresso-evento') : ($kind === 'dance' ? esc_html__('PISTA', 'wp-ingresso-evento') : '');
