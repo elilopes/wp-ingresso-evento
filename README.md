@@ -181,3 +181,15 @@ Gutenberg, Elementor, Beaver Builder e Divi oferecem controles para exibir/ocult
 - Ocultar o formulário: `[wpie_cadastro_evento show_form="no"]`
 - Formulário retrátil inicialmente expandido: `[wpie_cadastro_evento heading="Cadastrar evento" collapsible="yes"]`
 - Formulário retrátil inicialmente recolhido: `[wpie_cadastro_evento heading="Cadastrar evento" collapsible="yes" collapsed="yes"]`
+
+## Open Finance — múltiplos parceiros ITP
+
+Em **Eventos → Gateways e recebimentos → Open Finance — iniciação de pagamentos**, o administrador pode manter configurações separadas para Celcoin, Efí Bank, Klavi, Iniciador, WePayOut e Trio. Cada parceiro possui uma seção retrátil com controle **Exibir/Ocultar**. As credenciais secretas são criptografadas no servidor com AES-256-GCM; os campos de segredo nunca são reapresentados após salvar e podem ser mantidos deixando-os vazios.
+
+- **Celcoin:** mantém o adaptador ITP já existente e sua configuração legada independente.
+- **Efí Bank:** a documentação oficial confirma API Open Finance para iniciação Pix, OAuth2, certificado mTLS e ambientes de homologação/produção: [credenciais e autorização](https://dev.efipay.com.br/docs/api-open-finance/credenciais/) e [pagamentos imediatos](https://dev.efipay.com.br/docs/api-open-finance/pagamentos-imediatos/).
+- **Klavi:** oferece pagamentos via Open Finance e declara ITP autorizada: [pagamentos](https://www.klavi.ai/pagamentos-via-open-finance) e [termos de iniciação](https://klavi.ai/termos-de-uso-ip).
+- **Iniciador:** declara infraestrutura ITP e APIs de iniciação: [produto de iniciação](https://iniciador.com.br/infraestrutura/iniciadora-de-pagamentos).
+- **WePayOut e Trio:** constam entre as instituições habilitadas como ITP; a documentação/API comercial e o processo de onboarding precisam ser fornecidos e confirmados por cada parceiro: [referência de mercado](https://finsidersbrasil.com.br/economia-open/klavi-trio-e-wepayout-recebem-sinal-verde-para-operar-como-itp-no-open-finance/).
+
+**Limite funcional importante:** para Efí Bank, Klavi, Iniciador, WePayOut e Trio, esta entrega adiciona o cadastro administrativo e o armazenamento seguro das configurações. Ela não implementa os respectivos fluxos OAuth, certificados, iniciação, callbacks, webhooks, consulta de status ou conciliação; portanto, esses parceiros não são habilitados no checkout e não devem ser apresentados como meios de pagamento operacionais. Cada adaptador será liberado somente depois de receber a documentação técnica oficial, concluir a implementação e passar por testes reais em sandbox e homologação comercial. A configuração da Efí Pix imediata existente é separada da futura integração Efí Open Finance.
