@@ -367,7 +367,7 @@ final class WPIE_Commerce {
         // usable public preview from its configured table row/column counts.
         $table_cells = array_filter($cells, static fn($kind) => $kind === 'table');
         if (!$table_cells) {
-            $target = max(1, min(400, (int)($layout['table_rows'] ?? 3) * (int)($layout['table_cols'] ?? 4)));
+            $target = max(0, min(400, (int)($layout['table_rows'] ?? 3) * (int)($layout['table_cols'] ?? 4)));
             if (!$cells) {
                 $sw = max(1, min($cols, (int)($layout['stage_width'] ?? 4)));
                 $sh = max(1, min($rows, (int)($layout['stage_height'] ?? 1)));
