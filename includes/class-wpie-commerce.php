@@ -993,23 +993,35 @@ final class WPIE_Commerce {
         global $wpdb;
         $table = $wpdb->prefix . 'wpie_table_reservations';
         $wpdb->query($wpdb->prepare(
-            "UPDATE {$table} SET status='released',order_id=0,expires_at=0,updated_at=%s WHERE order_id=%d AND status='reserved'",
+            "UPDATE {$table} SET status='released',order_id=0,expires_at=0,updated_at=%s WHERE order_id=%d AND status IN ('reserved','confirming')",
             current_time('mysql', true), $order_id
         ));
     }
 
-    private function confirm_table_reservations(int $order_id): bool {
+    /**
+     * Claim every table row before finalizing payment. The intermediate state
+     * prevents an expired reservation from being reassigned during the paid CAS.
+     */
+    private function claim_table_reservations(int $order_id): bool {
         global $wpdb;
         $table = $wpdb->prefix . 'wpie_table_reservations';
         $numbers = get_post_meta($order_id, '_wpie_selected_tables', true);
         $numbers = is_array($numbers) ? array_values(array_unique(array_map('absint', $numbers))) : [];
         if (!$numbers) { return true; }
         $event_id = (int)get_post_meta($order_id, '_wpie_event_id', true);
-        $count = (int)$wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM {$table} WHERE event_id=%d AND order_id=%d AND status='reserved' AND expires_at>=%d",
-            $event_id, $order_id, time()
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$table} SET status='confirming',updated_at=%s WHERE event_id=%d AND order_id=%d AND status='reserved' AND expires_at>=%d",
+            current_time('mysql', true), $event_id, $order_id, time()
         ));
-        return $count === count($numbers);
+        $count = (int)$wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$table} WHERE event_id=%d AND order_id=%d AND status='confirming'",
+            $event_id, $order_id
+        ));
+        if ($count !== count($numbers)) {
+            $this->release_table_reservations($order_id);
+            return false;
+        }
+        return true;
     }
 
     private function reserve_inventory(int $event_id, array $items): bool {
@@ -1082,7 +1094,7 @@ final class WPIE_Commerce {
     public function mark_order_paid(int $order_id,string $payment_id): void {
         global $wpdb;
         // Compare-and-set makes repeated webhooks idempotent across concurrent requests.
-        if (get_post_meta($order_id, '_wpie_table_reservation_version', true) === '1' && !$this->confirm_table_reservations($order_id)) {
+        if (get_post_meta($order_id, '_wpie_table_reservation_version', true) === '1' && !$this->claim_table_reservations($order_id)) {
             $late = $wpdb->update($wpdb->postmeta, ['meta_value'=>'paid_after_expiry_review'], ['post_id'=>$order_id,'meta_key'=>'_wpie_order_status','meta_value'=>'pending'], ['%s'], ['%d','%s','%s']);
             if ($late === 1) {
                 update_post_meta($order_id, '_wpie_late_payment_id', $payment_id);
@@ -1092,7 +1104,11 @@ final class WPIE_Commerce {
             return;
         }
         $claimed=$wpdb->update($wpdb->postmeta,['meta_value'=>'paid'],['post_id'=>$order_id,'meta_key'=>'_wpie_order_status','meta_value'=>'pending'],['%s'],['%d','%s','%s']);
-        if ($claimed !== 1) { if (get_post_meta($order_id,'_wpie_order_status',true)==='paid') { $this->ensure_tickets_issued($order_id); } return; }
+        if ($claimed !== 1) {
+            if (get_post_meta($order_id, '_wpie_table_reservation_version', true) === '1') { $this->release_table_reservations($order_id); }
+            if (get_post_meta($order_id,'_wpie_order_status',true)==='paid') { $this->ensure_tickets_issued($order_id); }
+            return;
+        }
         $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
         $items=get_post_meta($order_id,'_wpie_items',true);
         $table=$wpdb->prefix.'wpie_inventory';
@@ -1105,7 +1121,7 @@ final class WPIE_Commerce {
             $selected = is_array($selected) ? array_values(array_unique(array_map('absint', $selected))) : [];
             foreach ($selected as $number) {
                 $wpdb->query($wpdb->prepare(
-                    "UPDATE {$table_reservations} SET status='sold',updated_at=%s WHERE event_id=%d AND table_number=%d AND order_id=%d AND status='reserved'",
+                    "UPDATE {$table_reservations} SET status='sold',updated_at=%s WHERE event_id=%d AND table_number=%d AND order_id=%d AND status='confirming'",
                     current_time('mysql', true), $event_id, $number, $order_id
                 ));
             }
