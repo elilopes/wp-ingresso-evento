@@ -49,7 +49,7 @@ final class WPIE_Gateway_Admin {
         return is_string($plain) ? $plain : '';
     }
 
-    public static function platform_credential(string $provider, string $field): string {
+    public static function partner_credential(string $partner, string $field): string {\n        $all = get_option('wpie_open_finance_partners', []);\n        $encoded = (string)($all[$partner][$field] ?? '');\n        return self::decrypt($encoded);\n    }\n\n    public static function platform_credential(string $provider, string $field): string {
         $all = get_option('wpie_gateway_admin', []);
         $encoded = (string)($all[$provider][$field] ?? '');
         if ($encoded === '' || !function_exists('openssl_decrypt')) { return ''; }
@@ -196,7 +196,7 @@ final class WPIE_Gateway_Admin {
             .wpie-open-finance-fields .description{max-width:900px}
         </style>';
         echo '<hr><h2>Outros parceiros de Open Finance (ITP)</h2>';
-        echo '<p>Cadastre os dados recebidos de cada parceiro. Salvar credenciais ou marcar contrato/homologação nesta tela não significa que o checkout esteja integrado: os cinco adaptadores abaixo permanecem bloqueados para vendas até existir implementação e homologação ponta a ponta.</p>';
+        echo '<p>Cadastre os dados recebidos de cada parceiro. Efí Bank possui adaptador de iniciação integrado ao checkout, mas só será oferecido ao organizador quando credenciamento, dados do recebedor e homologação estiverem concluídos. Os demais parceiros continuam bloqueados até seus adaptadores serem implementados e homologados.</p>';
         foreach ($partners as $key => $partner) {
             $p = is_array($saved[$key] ?? null) ? $saved[$key] : [];
             echo '<details class="wpie-open-finance-partner"><summary><strong>' . esc_html($partner['name']) . '</strong><span class="wpie-disclosure-label"></span></summary><div class="wpie-open-finance-fields">';
@@ -208,9 +208,9 @@ final class WPIE_Gateway_Admin {
                 echo '<p><label>URL base da API (homologação)<br><input class="regular-text" type="url" name="api_base_url" value="' . esc_attr($p['api_base_url'] ?? $partner['base']) . '"></label></p>';
                 echo '<p><label>Client ID<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($p['client_id']) ? 'Credencial salva — deixe vazio para manter' : 'Client ID da aplicação Efí') . '"></label></p>';
                 echo '<p><label>Client Secret<br><input class="regular-text" type="password" autocomplete="new-password" name="client_secret" value="" placeholder="' . esc_attr(!empty($p['client_secret']) ? 'Credencial salva — deixe vazio para manter' : 'Client Secret da aplicação Efí') . '"></label></p>';
-                echo '<p><label>Certificado mTLS (PEM)<br><textarea class="large-text code" rows="5" name="certificate" placeholder="' . esc_attr(!empty($p['certificate']) ? 'Certificado salvo — deixe vazio para manter' : 'Cole o certificado PEM exigido pela integração Efí') . '"></textarea></label></p>';
+                echo '<p><label>Certificado público mTLS (PEM)<br><textarea class="large-text code" rows="5" name="certificate" placeholder="' . esc_attr(!empty($p['certificate']) ? 'Certificado salvo — deixe vazio para manter' : 'Cole o certificado PEM da aplicação Efí') . '"></textarea></label></p>';\n                echo '<p><label>Chave privada correspondente (PEM)<br><textarea class="large-text code" rows="5" name="private_key" placeholder="' . esc_attr(!empty($p['private_key']) ? 'Chave privada salva — deixe vazio para manter' : 'Cole a chave privada PEM correspondente ao certificado') . '"></textarea></label></p>';\n                echo '<p class="description">Certificado e chave privada são obrigatórios em todas as requisições OAuth/API por mTLS. A chave privada nunca é exibida novamente.</p>';
                 echo '<p><label>Senha do certificado (se houver)<br><input class="regular-text" type="password" autocomplete="new-password" name="certificate_password" value="" placeholder="' . esc_attr(!empty($p['certificate_password']) ? 'Senha salva — deixe vazio para manter' : '') . '"></label></p>';
-                echo '<p class="description">A Efí exige certificado e credenciais de aplicação; a URL de retorno e webhook deverão ser configuradas na aplicação Efí quando o adaptador for implementado.</p>';
+                echo '<p class="description">O plugin registra automaticamente as URLs de retorno e webhook via PUT /v1/config (escopo gn.opb.config.write) antes da primeira iniciação. O webhook usa HMAC conforme a documentação Efí.</p>';
             } else {
                 echo '<p><label>URL base da API fornecida pelo parceiro (opcional)<br><input class="regular-text" type="url" name="api_base_url" value="' . esc_attr($p['api_base_url'] ?? '') . '" placeholder="https://..."></label></p>';
                 echo '<p><label>Client ID / identificador OAuth<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($p['client_id']) ? 'Credencial salva — deixe vazio para manter' : 'Informado pelo parceiro') . '"></label></p>';
@@ -222,7 +222,7 @@ final class WPIE_Gateway_Admin {
             echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($p['contracted']), true, false) . '> Contrato comercial / onboarding aprovado</label></p>';
             echo '<p><label><input type="checkbox" name="technical_reviewed" value="1" ' . checked(!empty($p['technical_reviewed']), true, false) . '> Credenciais e documentação recebidas e revisadas</label></p>';
             echo '<p><label><input type="checkbox" name="configuration_enabled" value="1" ' . checked(!empty($p['configuration_enabled']), true, false) . '> Manter configuração deste parceiro ativa (não habilita checkout)</label></p>';
-            echo '<p><strong>Estado da integração:</strong> <span style="color:#996800">Configuração administrativa disponível; adaptador de checkout ainda não implementado/homologado.</span></p>';
+            $adapter_ready = ($key === 'efi_bank' && class_exists('WPIE_Efi_Open_Finance'));\n            echo '<p><strong>Estado da integração:</strong> ' . ($adapter_ready ? '<span style="color:#996800">Adaptador implementado; aguardando credenciais válidas, contrato, configuração e homologação real.</span>' : '<span style="color:#996800">Configuração administrativa disponível; adaptador de checkout ainda não implementado/homologado.</span>') . '</p>';\n            if ($key === 'efi_bank') { echo '<p>URL de retorno: <code>' . esc_html(rest_url('wpie/v1/efi-of-return')) . '</code><br>Webhook HMAC: <code>' . esc_html(rest_url('wpie/v1/efi-of-webhook')) . '</code></p>'; }
             submit_button('Salvar configuração ' . $partner['name']);
             echo '</form></div></details>';
         }
@@ -244,7 +244,7 @@ final class WPIE_Gateway_Admin {
             'technical_reviewed' => !empty($_POST['technical_reviewed']) ? 1 : 0,
             'configuration_enabled' => !empty($_POST['configuration_enabled']) ? 1 : 0,
         ];
-        $secret_fields = ['client_id','client_secret','api_key','webhook_secret','account_id','tenant_id','certificate','certificate_password'];
+        $secret_fields = ['client_id','client_secret','api_key','webhook_secret','account_id','tenant_id','certificate','private_key','certificate_password'];
         foreach ($secret_fields as $field) {
             $raw = (string)wp_unslash($_POST[$field] ?? '');
             $value = trim($field === 'certificate' ? sanitize_textarea_field($raw) : sanitize_text_field($raw));
