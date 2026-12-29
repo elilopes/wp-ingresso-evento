@@ -23,6 +23,7 @@ final class WPIE_WEPayments {
         foreach ($registered as $item) { if (is_array($item) && (string)($item['url']??'')===$url) { $current=$item; break; } }
         $body=['events'=>['payin','payout'],'url'=>$url,'secret'=>$secret];
         if ($current) {
+            if (isset($current['account_id'])) $body['account_id']=absint($current['account_id']);
             $events=is_array($current['events']??null)?$current['events']:[];
             $same=in_array('payin',$events,true)&&in_array('payout',$events,true)&&is_string($current['secret']??null)&&hash_equals($secret,$current['secret']);
             if (!$same) { $updated=self::request('PUT',$path,$body); if (is_wp_error($updated)) return $updated; }
