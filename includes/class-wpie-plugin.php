@@ -22,6 +22,7 @@ final class WPIE_Plugin {
         add_action('init', [$this, 'register_shortcodes']);
         add_action('admin_menu', [$this, 'admin_menu']);
         add_action('admin_init', [$this, 'register_settings']);
+        add_action('add_meta_boxes', [$this, 'add_submission_meta_box']);
         add_action('wp_enqueue_scripts', [$this, 'register_assets']);
         add_action('admin_post_wpie_submit_event', [$this, 'handle_event_submission']);
         add_action('admin_post_nopriv_wpie_submit_event', [$this, 'handle_event_submission']);
@@ -79,6 +80,27 @@ final class WPIE_Plugin {
         add_submenu_page('edit.php?post_type=wpie_event', __('Configurações', 'wp-ingresso-evento'), __('Configurações', 'wp-ingresso-evento'), 'manage_options', 'wpie-settings', [$this, 'render_settings']);
     }
     public function register_settings(): void { register_setting('wpie_settings_group', 'wpie_settings', ['sanitize_callback' => [$this, 'sanitize_settings']]); }
+    public function add_submission_meta_box(): void {
+        add_meta_box('wpie-submission-data', __('Dados enviados pelo organizador', 'wp-ingresso-evento'), [$this, 'render_submission_meta_box'], 'wpie_event', 'normal', 'default');
+    }
+    public function render_submission_meta_box(\$post): void {
+        \$values = get_post_meta(\$post->ID, '_wpie_submission_data', true);
+        \$schema = get_post_meta(\$post->ID, '_wpie_submission_schema', true);
+        if (!is_array(\$values) || !\$values) { echo '<p>' . esc_html__('Nenhum formulário de submissão foi associado a este evento.', 'wp-ingresso-evento') . '</p>'; return; }
+        \$labels = [];
+        foreach (is_array(\$schema) ? \$schema : \$this->get_form_fields() as \$field) { if (isset(\$field['key'])) \$labels[\$field['key']] = \$field['label'] ?? \$field['key']; }
+        echo '<table class="widefat striped"><tbody>';
+        foreach (\$values as \$key => \$value) {
+            if (\$value === '' || \$value === null) continue;
+            echo '<tr><th style="width:28%">' . esc_html(\$labels[\$key] ?? \$key) . '</th><td>' . esc_html(\$value === '1' && in_array(\$key, ['free_entry','consent_truth','consent_contact'], true) ? __('Sim', 'wp-ingresso-evento') : (string) \$value) . '</td></tr>';
+        }
+        foreach (is_array(\$schema) ? \$schema : [] as \$field) {
+            if (($field['type'] ?? '') !== 'file' || empty(\$field['key'])) continue;
+            \$attachment_id = (int) get_post_meta(\$post->ID, '_wpie_field_file_' . sanitize_key(\$field['key']), true);
+            if (\$attachment_id) echo '<tr><th>' . esc_html(\$field['label'] ?? \$field['key']) . '</th><td><a href="' . esc_url(wp_get_attachment_url(\$attachment_id)) . '" target="_blank" rel="noopener">' . esc_html__('Visualizar arquivo enviado', 'wp-ingresso-evento') . '</a></td></tr>';
+        }
+        echo '</tbody></table>';
+    }
     public function default_form_fields(): array {
         return [
             ['key'=>'event_title','label'=>'Nome do evento','type'=>'text','section'=>'O evento','required'=>1],
@@ -87,7 +109,7 @@ final class WPIE_Plugin {
             ['key'=>'event_time','label'=>'Horário de início','type'=>'time','section'=>'O evento','required'=>0],
             ['key'=>'event_end_date','label'=>'Até (se tiver mais dias)','type'=>'date','section'=>'O evento','required'=>0],
             ['key'=>'event_description','label'=>'Sobre o evento','type'=>'textarea','section'=>'O evento','required'=>1],
-            ['key'=>'event_image','label'=>'Foto de divulgação','type'=>'file','section'=>'O evento','required'=>0],
+            ['key'=>'event_image','label'=>'Foto de divulgação','type'=>'file','section'=>'O evento','required'=>1],
             ['key'=>'venue','label'=>'Local','type'=>'text','section'=>'Onde e quanto','required'=>1],
             ['key'=>'address','label'=>'Endereço','type'=>'text','section'=>'Onde e quanto','required'=>0],
             ['key'=>'neighborhood','label'=>'Bairro','type'=>'text','section'=>'Onde e quanto','required'=>0],
@@ -189,7 +211,7 @@ final class WPIE_Plugin {
         $status=(($settings['submission_mode']??'review')==='publish')?'publish':'pending';
         $id=wp_insert_post(['post_type'=>'wpie_event','post_status'=>$status,'post_title'=>$title,'post_content'=>$description,'post_author'=>get_current_user_id()],true);
         if(is_wp_error($id))wp_die(esc_html($id->get_error_message()),500);
-        update_post_meta($id,'_wpie_start_at',sanitize_text_field($start));update_post_meta($id,'_wpie_venue',$venue);update_post_meta($id,'_wpie_address',$values['address']??'');update_post_meta($id,'_wpie_organizer_email',$email);update_post_meta($id,'_wpie_submission_data',$values);
+        update_post_meta($id,'_wpie_start_at',sanitize_text_field($start));update_post_meta($id,'_wpie_venue',$venue);update_post_meta($id,'_wpie_address',$values['address']??'');update_post_meta($id,'_wpie_organizer_email',$email);update_post_meta($id,'_wpie_submission_data',$values);update_post_meta($id,'_wpie_submission_schema',$fields);
         if(!empty($values['event_end_date']))update_post_meta($id,'_wpie_end_at',sanitize_text_field($values['event_end_date']));
         foreach($uploads as $key=>$file){require_once ABSPATH.'wp-admin/includes/file.php';$upload=wp_handle_upload($file,['test_form'=>false,'mimes'=>['jpg|jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp']]);if(!empty($upload['error'])){wp_delete_post($id,true);wp_die(esc_html($upload['error']),400);}
             $attachment=wp_insert_attachment(['post_mime_type'=>$upload['type'],'post_title'=>sanitize_file_name($file['name']),'post_status'=>'inherit'],$upload['file'],$id);if(!is_wp_error($attachment)){require_once ABSPATH.'wp-admin/includes/image.php';wp_update_attachment_metadata($attachment,wp_generate_attachment_metadata($attachment,$upload['file']));update_post_meta($id,'_wpie_field_file_'.sanitize_key($key),$attachment);if($key==='event_image')set_post_thumbnail($id,$attachment);}}
