@@ -83,21 +83,21 @@ final class WPIE_Plugin {
     public function add_submission_meta_box(): void {
         add_meta_box('wpie-submission-data', __('Dados enviados pelo organizador', 'wp-ingresso-evento'), [$this, 'render_submission_meta_box'], 'wpie_event', 'normal', 'default');
     }
-    public function render_submission_meta_box(\$post): void {
-        \$values = get_post_meta(\$post->ID, '_wpie_submission_data', true);
-        \$schema = get_post_meta(\$post->ID, '_wpie_submission_schema', true);
-        if (!is_array(\$values) || !\$values) { echo '<p>' . esc_html__('Nenhum formulário de submissão foi associado a este evento.', 'wp-ingresso-evento') . '</p>'; return; }
-        \$labels = [];
-        foreach (is_array(\$schema) ? \$schema : \$this->get_form_fields() as \$field) { if (isset(\$field['key'])) \$labels[\$field['key']] = \$field['label'] ?? \$field['key']; }
+    public function render_submission_meta_box($post): void {
+        $values = get_post_meta($post->ID, '_wpie_submission_data', true);
+        $schema = get_post_meta($post->ID, '_wpie_submission_schema', true);
+        if (!is_array($values) || !$values) { echo '<p>' . esc_html__('Nenhum formulário de submissão foi associado a este evento.', 'wp-ingresso-evento') . '</p>'; return; }
+        $labels = [];
+        foreach (is_array($schema) ? $schema : $this->get_form_fields() as $field) { if (isset($field['key'])) $labels[$field['key']] = $field['label'] ?? $field['key']; }
         echo '<table class="widefat striped"><tbody>';
-        foreach (\$values as \$key => \$value) {
-            if (\$value === '' || \$value === null) continue;
-            echo '<tr><th style="width:28%">' . esc_html(\$labels[\$key] ?? \$key) . '</th><td>' . esc_html(\$value === '1' && in_array(\$key, ['free_entry','consent_truth','consent_contact'], true) ? __('Sim', 'wp-ingresso-evento') : (string) \$value) . '</td></tr>';
+        foreach ($values as $key => $value) {
+            if ($value === '' || $value === null) continue;
+            echo '<tr><th style="width:28%">' . esc_html($labels[$key] ?? $key) . '</th><td>' . esc_html($value === '1' && in_array($key, ['free_entry','consent_truth','consent_contact'], true) ? __('Sim', 'wp-ingresso-evento') : (string) $value) . '</td></tr>';
         }
-        foreach (is_array(\$schema) ? \$schema : [] as \$field) {
-            if (($field['type'] ?? '') !== 'file' || empty(\$field['key'])) continue;
-            \$attachment_id = (int) get_post_meta(\$post->ID, '_wpie_field_file_' . sanitize_key(\$field['key']), true);
-            if (\$attachment_id) echo '<tr><th>' . esc_html(\$field['label'] ?? \$field['key']) . '</th><td><a href="' . esc_url(wp_get_attachment_url(\$attachment_id)) . '" target="_blank" rel="noopener">' . esc_html__('Visualizar arquivo enviado', 'wp-ingresso-evento') . '</a></td></tr>';
+        foreach (is_array($schema) ? $schema : [] as $field) {
+            if (($field['type'] ?? '') !== 'file' || empty($field['key'])) continue;
+            $attachment_id = (int) get_post_meta($post->ID, '_wpie_field_file_' . sanitize_key($field['key']), true);
+            if ($attachment_id) echo '<tr><th>' . esc_html($field['label'] ?? $field['key']) . '</th><td><a href="' . esc_url(wp_get_attachment_url($attachment_id)) . '" target="_blank" rel="noopener">' . esc_html__('Visualizar arquivo enviado', 'wp-ingresso-evento') . '</a></td></tr>';
         }
         echo '</tbody></table>';
     }
