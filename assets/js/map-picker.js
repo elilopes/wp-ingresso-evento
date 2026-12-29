@@ -7,6 +7,9 @@
     const closeButton = root.querySelector('.wpie-map-close');
     const status = root.querySelector('.wpie-map-status');
     const locateButton = root.querySelector('.wpie-map-locate');
+    const searchForm = root.querySelector('.wpie-map-search');
+    const searchInput = root.querySelector('.wpie-map-search-input');
+    const resultsNode = root.querySelector('.wpie-map-results');
     const addressInput = root.querySelector('input[name="wpie_fields[address]"]');
     if (!dialog || !mapNode || !openButton || !addressInput || !window.L) return;
     let map = null, marker = null, requestNumber = 0, lastLookupAt = 0, lookupTimer = null, queuedPoint = null;
@@ -50,6 +53,74 @@
         if (currentRequest === requestNumber) setStatus(error.message || 'Não foi possível identificar o endereço. Tente outro ponto.', false);
       }
     }
+    function chooseSearchResult(item) {
+      requestNumber++;
+      if (resultsNode) resultsNode.hidden = true;
+      if (lookupTimer) window.clearTimeout(lookupTimer);
+      queuedPoint = null;
+      const lat = Number(item.lat), lon = Number(item.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      const point = window.L.latLng(lat, lon);
+      if (marker) marker.setLatLng(point);
+      else marker = window.L.marker(point).addTo(map);
+      map.setView(point, 17);
+      const address = readableAddress(item);
+      if (address) {
+        addressInput.value = address;
+        addressInput.dispatchEvent(new Event('input', { bubbles: true }));
+        addressInput.dispatchEvent(new Event('change', { bubbles: true }));
+        setStatus('Endereço preenchido: ' + address, false);
+        if (dialog.open) dialog.close();
+      } else {
+        resolvePoint(point);
+      }
+    }
+    function renderSearchResults(items) {
+      resultsNode.replaceChildren();
+      if (!items.length) {
+        const empty = document.createElement('p');
+        empty.className = 'wpie-map-no-results';
+        empty.textContent = 'Nenhum endereço encontrado. Tente informar rua, bairro e cidade.';
+        resultsNode.appendChild(empty);
+        resultsNode.hidden = false;
+        return;
+      }
+      items.slice(0, 7).forEach(function (item) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'wpie-map-result';
+        button.setAttribute('role', 'option');
+        button.textContent = readableAddress(item) || item.name || 'Local encontrado';
+        button.addEventListener('click', function () {
+          chooseSearchResult(item);
+          resultsNode.hidden = true;
+        });
+        resultsNode.appendChild(button);
+      });
+      resultsNode.hidden = false;
+    }
+    async function searchAddress(query) {
+      const currentRequest = ++requestNumber;
+      setStatus('Consultando endereços…', true);
+      resultsNode.hidden = true;
+      try {
+        const url = new URL('https://nominatim.openstreetmap.org/search');
+        url.search = new URLSearchParams({
+          q: query, format: 'jsonv2', addressdetails: '1', limit: '7',
+          countrycodes: 'br', 'accept-language': 'pt-BR'
+        }).toString();
+        const response = await fetch(url.toString(), {
+          method: 'GET', headers: { 'Accept': 'application/json' }, credentials: 'omit'
+        });
+        if (!response.ok) throw new Error('O serviço de consulta de endereços não respondeu corretamente.');
+        const items = await response.json();
+        if (currentRequest !== requestNumber) return;
+        renderSearchResults(Array.isArray(items) ? items : []);
+        setStatus(items.length ? 'Selecione um resultado para posicionar o mapa.' : 'Nenhum resultado encontrado.', false);
+      } catch (error) {
+        if (currentRequest === requestNumber) setStatus(error.message || 'Não foi possível consultar esse endereço.', false);
+      }
+    }
     function addMarker(latlng) {
       requestNumber++;
       if (marker) marker.setLatLng(latlng);
@@ -80,6 +151,12 @@
       }
       window.setTimeout(function () { map.invalidateSize(); }, 100);
     }
+    if (searchForm) searchForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      const query = searchInput ? searchInput.value.trim() : '';
+      if (query.length < 3) { setStatus('Digite pelo menos 3 caracteres para consultar.', false); return; }
+      searchAddress(query);
+    });
     openButton.addEventListener('click', openMap);
     if (locateButton) locateButton.addEventListener('click', function () {
       if (!navigator.geolocation) { setStatus('A localização não está disponível neste navegador.', false); return; }
