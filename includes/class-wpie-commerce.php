@@ -29,6 +29,7 @@ final class WPIE_Commerce {
         add_action('rest_api_init', [$this, 'register_routes']);
         add_action('wpie_celcoin_poll_order', [$this, 'poll_celcoin_order']);
         add_action('wpie_efi_of_poll_order', [$this, 'poll_efi_of_order']);
+        add_action('wpie_trio_process_webhook', [$this, 'process_trio_webhook']);
         add_action('wpie_stone_poll_order', [$this, 'poll_stone_order']);
         add_shortcode('wpie_area_usuario', [$this, 'render_account_area']);
         add_shortcode('wpie_checkin', [$this, 'render_scanner']);
@@ -1261,12 +1262,29 @@ final class WPIE_Commerce {
         if(get_post_meta($order,'_wpie_payment_provider',true)!=='trio')return new WP_Error('wpie_trio_provider_mismatch','Pedido não pertence à Trio.',['status'=>409]);
         $qr=(string)get_post_meta($order,'_wpie_trio_qrcode_id',true); $reference=(string)($data['reference_id']??$data['ref_id']??($data['reference']['id']??''));
         $account=(string)get_post_meta($order,'_wpie_trio_bank_account_id',true); $actual=(int)($data['amount']['amount']??0); $expected=(int)get_post_meta($order,'_wpie_total_cents',true);
-        if(!$qr||$reference!==$qr||(string)($data['bank_account_id']??'')!==$account||$actual!==$expected||($data['document_type']??'pix')!=='pix') { update_post_meta($order,'_wpie_trio_reconciliation_error','reference_account_amount_or_type_mismatch'); return new WP_Error('wpie_trio_reconciliation_failed','Recebimento Trio não corresponde ao QR Code, conta ou valor do pedido.',['status'=>409]); }
-        $state=(string)get_post_meta($order,'_wpie_order_status',true); if($state==='paid'){$this->ensure_tickets_issued($order);return rest_ensure_response(['received'=>true,'duplicate'=>true]);}
-        if($state!=='pending'){update_post_meta($order,'_wpie_late_payment_id','trio:'.sanitize_text_field((string)($data['id']??'')));update_post_meta($order,'_wpie_order_status','paid_after_expiry_review');wp_mail(get_option('admin_email'),__('Pagamento Trio após expiração - WP Ingresso Eventos','wp-ingresso-evento'),sprintf(__('O pedido %d recebeu Pix liquidado após expiração. Nenhum ingresso foi emitido; verifique e providencie reembolso ou solução manual.','wp-ingresso-evento'),$order));return rest_ensure_response(['received'=>true,'late_payment'=>true]);}
-        $document=sanitize_text_field((string)($data['id']??''));if(!$document)return new WP_Error('wpie_trio_missing_document','Webhook sem ID do documento liquidado.',['status'=>400]);
-        $this->mark_order_paid($order,'trio:'.$document);if(get_post_meta($order,'_wpie_order_status',true)==='paid')update_post_meta($order,'_wpie_trio_document_id',$document);
-        return rest_ensure_response(['received'=>true,'paid'=>get_post_meta($order,'_wpie_order_status',true)==='paid']);
+        if(!$qr||$reference!==$qr||(string)($data['bank_account_id']??'')!==$account||$actual!==$expected||($data['amount']['currency']??'BRL')!=='BRL'||($data['document_type']??'pix')!=='pix') {
+            update_post_meta($order,'_wpie_trio_reconciliation_error','reference_account_amount_currency_or_type_mismatch');
+            return new WP_Error('wpie_trio_reconciliation_failed','Recebimento Trio não corresponde ao QR Code, conta, moeda ou valor do pedido.',['status'=>409]);
+        }
+        update_post_meta($order,'_wpie_trio_webhook_payload',wp_json_encode($data));
+        if(!wp_next_scheduled('wpie_trio_process_webhook',[$order]))wp_schedule_single_event(time()+1,'wpie_trio_process_webhook',[$order]);
+        return rest_ensure_response(['received'=>true,'queued'=>true]);
+    }
+
+    public function process_trio_webhook(int $order_id): void {
+        $order_id=absint($order_id); if(!$order_id||get_post_meta($order_id,'_wpie_payment_provider',true)!=='trio')return;
+        $data=json_decode((string)get_post_meta($order_id,'_wpie_trio_webhook_payload',true),true); if(!is_array($data))return;
+        $state=(string)get_post_meta($order_id,'_wpie_order_status',true);
+        if($state==='paid'){$this->ensure_tickets_issued($order_id);return;}
+        if($state!=='pending'){
+            update_post_meta($order_id,'_wpie_late_payment_id','trio:'.sanitize_text_field((string)($data['id']??'')));
+            update_post_meta($order_id,'_wpie_order_status','paid_after_expiry_review');
+            wp_mail(get_option('admin_email'),__('Pagamento Trio após expiração - WP Ingresso Eventos','wp-ingresso-evento'),sprintf(__('O pedido %d recebeu Pix liquidado após expiração. Nenhum ingresso foi emitido; verifique e providencie reembolso ou solução manual.','wp-ingresso-evento'),$order_id));
+            return;
+        }
+        $document=sanitize_text_field((string)($data['id']??'')); if(!$document)return;
+        $this->mark_order_paid($order_id,'trio:'.$document);
+        if(get_post_meta($order_id,'_wpie_order_status',true)==='paid')update_post_meta($order_id,'_wpie_trio_document_id',$document);
     }
 
     public function openpix_webhook(WP_REST_Request $request) {
