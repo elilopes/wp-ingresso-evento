@@ -258,7 +258,7 @@ final class WPIE_Gateway_Admin {
         $secret_fields = ['client_id','client_secret','api_key','webhook_secret','account_id','tenant_id','certificate','private_key','certificate_password'];
         foreach ($secret_fields as $field) {
             $raw = (string)wp_unslash($_POST[$field] ?? '');
-            $value = trim($field === 'certificate' ? sanitize_textarea_field($raw) : sanitize_text_field($raw));
+            $value = trim(in_array($field, ['certificate','private_key'], true) ? sanitize_textarea_field($raw) : sanitize_text_field($raw));
             $data[$field] = $value !== '' ? $this->encrypt($value) : (string)($old[$field] ?? '');
         }
         $all[$partner] = $data;
