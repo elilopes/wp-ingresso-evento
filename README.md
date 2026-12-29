@@ -164,7 +164,7 @@ O formulário tem uma única configuração central em **Eventos → Configuraç
 - **Elementor:** arraste o widget **Cadastro de evento** para a página e configure título e texto introdutório.
 - **Beaver Builder:** adicione o módulo **Cadastro de evento**, na categoria **WP Ingresso Eventos**, e ajuste os campos de apresentação.
 - **Divi:** adicione o módulo **Cadastro de evento** no Divi Builder e ajuste os campos de apresentação.
-- **SeedProd:** adicione o bloco **Shortcode** e informe `[wpie_cadastro_evento]`. A disponibilidade e o nome do bloco podem variar conforme a versão do SeedProd.
+- **SeedProd:** adicione o bloco **Shortcode** e informe `[wpie_cadastro_evento]`. Para configurar apresentação, use por exemplo `[wpie_cadastro_evento heading="Divulgue seu evento" intro="Preencha os dados abaixo." show_heading="yes"]`. A disponibilidade e o nome do bloco podem variar conforme a versão do SeedProd.
 - **Outros editores:** use o shortcode `[wpie_cadastro_evento]`.
 
 Antes de publicar, habilite **Cadastro de eventos** e **Formulário personalizado** em Eventos → Configurações. Os widgets e módulos só são registrados quando o respectivo construtor está ativo. O SeedProd utiliza o suporte nativo a shortcodes do WordPress; não há um widget SeedProd proprietário nesta versão.
