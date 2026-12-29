@@ -42,7 +42,7 @@ final class WPIE_Efi_Open_Finance {
      * Make an Efí mTLS request. Certificate and private key are decrypted only
      * for the duration of the request and written to private temporary files.
      */
-    private static function request(string $method, string $path, ?array $payload = null, bool $authenticated = true) {
+    private static function request(string $method, string $path, ?array $payload = null, bool $authenticated = true, array $extra_headers = []) {
         if (!self::configured()) {
             return new WP_Error('wpie_efi_of_not_configured', 'A aplicação Efí Open Finance não está credenciada, configurada e revisada.');
         }
