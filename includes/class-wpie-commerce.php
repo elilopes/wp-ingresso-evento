@@ -413,7 +413,7 @@ final class WPIE_Commerce {
         global $wpdb;
         $reservation_table = $wpdb->prefix . 'wpie_table_reservations';
         $table_states = $wpdb->get_results($wpdb->prepare(
-            "SELECT table_number,status,expires_at FROM {$reservation_table} WHERE event_id=%d AND (status='sold' OR (status='reserved' AND expires_at>=%d))",
+            "SELECT table_number,status,expires_at FROM {$reservation_table} WHERE event_id=%d AND (status='sold' OR (status IN ('reserved','confirming') AND expires_at>=%d))",
             $event_id, time()
         ), ARRAY_A);
         $unavailable_tables = [];
