@@ -28,6 +28,7 @@ final class WPIE_Commerce {
         add_action('admin_post_wpie_mp_oauth_callback', [$this, 'oauth_callback']);
         add_action('rest_api_init', [$this, 'register_routes']);
         add_action('wpie_celcoin_poll_order', [$this, 'poll_celcoin_order']);
+        add_action('wpie_efi_of_poll_order', [$this, 'poll_efi_of_order']);
         add_action('wpie_stone_poll_order', [$this, 'poll_stone_order']);
         add_shortcode('wpie_area_usuario', [$this, 'render_account_area']);
         add_shortcode('wpie_checkin', [$this, 'render_scanner']);
@@ -265,6 +266,29 @@ final class WPIE_Commerce {
             } elseif ($checkout_provider === 'celcoin_itp') {
                 echo '<br><label><input type="radio" disabled> ' . esc_html__('Open Finance — indisponível até concluir credenciamento Celcoin e dados bancários do organizador', 'wp-ingresso-evento') . '</label>';
             }
+            $efi_of_profile = is_array($receiver_profiles) ? (array)($receiver_profiles['efi_open_finance'] ?? []) : [];
+            foreach (['efi_of_pix_key','efi_of_name','efi_of_document'] as $efi_of_field) {
+                $efi_of_profile[$efi_of_field] = WPIE_Celcoin_ITP::decrypt((string)($efi_of_profile[$efi_of_field] ?? ''));
+            }
+            if ($checkout_provider === 'efi_open_finance' && class_exists('WPIE_Efi_Open_Finance') && WPIE_Efi_Open_Finance::configured() &&
+                !empty($efi_of_profile['efi_of_pix_key']) && !empty($efi_of_profile['efi_of_name']) && !empty($efi_of_profile['efi_of_document'])) {
+                $efi_participants = WPIE_Efi_Open_Finance::participants();
+                if ($efi_participants) {
+                    $provider_method_available = true;
+                    echo '<br><label><input type="radio" name="payment_method" value="efi_open_finance" checked> ' . esc_html__('Open Finance — Pix via Efí Bank', 'wp-ingresso-evento') . '</label>';
+                    echo '<p class="description">' . esc_html__('O comprador será redirecionado ao banco escolhido. O pedido só será confirmado após webhook HMAC e conciliação autenticada com a API Efí.', 'wp-ingresso-evento') . '</p>';
+                    echo '<p><label>' . esc_html__('CPF do pagador', 'wp-ingresso-evento') . '<input type="text" name="buyer_cpf" inputmode="numeric" autocomplete="off" maxlength="14" pattern="[0-9.\\-]{11,14}" required></label></p>';
+                    echo '<p><label>' . esc_html__('Banco onde o comprador fará o pagamento', 'wp-ingresso-evento') . '<select name="efi_of_participant" required><option value="">' . esc_html__('Selecione seu banco', 'wp-ingresso-evento') . '</option>';
+                    foreach ($efi_participants as $participant) {
+                        echo '<option value="' . esc_attr($participant['id']) . '">' . esc_html($participant['name']) . '</option>';
+                    }
+                    echo '</select></label></p>';
+                } else {
+                    echo '<br><label><input type="radio" disabled> ' . esc_html__('Open Finance Efí indisponível: não foi possível carregar a lista de instituições pagadoras.', 'wp-ingresso-evento') . '</label>';
+                }
+            } elseif ($checkout_provider === 'efi_open_finance') {
+                echo '<br><label><input type="radio" disabled> ' . esc_html__('Open Finance Efí indisponível até concluir o credenciamento da plataforma e cadastrar a chave Pix do organizador.', 'wp-ingresso-evento') . '</label>';
+            }
             $gateway_admin = get_option('wpie_gateway_admin', []);
             $picpay_profile = is_array($receiver_profiles) ? ($receiver_profiles['picpay'] ?? []) : [];
             $picpay_flags = is_array($gateway_admin) ? ($gateway_admin['picpay'] ?? []) : [];
@@ -350,7 +374,7 @@ final class WPIE_Commerce {
         $event = get_post($event_id);
         if (!$event || $event->post_type !== 'wpie_event' || $event->post_status !== 'publish') { wp_die(esc_html__('Evento indisponível.', 'wp-ingresso-evento'), 404); }
         $payment_method = sanitize_key(wp_unslash($_POST['payment_method'] ?? 'mercadopago'));
-        if (!in_array($payment_method, ['mercadopago','pix_manual','celcoin_itp','picpay','infinitepay','stone','paypal','efi','openpix'], true)) { $payment_method = 'mercadopago'; }
+        if (!in_array($payment_method, ['mercadopago','pix_manual','celcoin_itp','efi_open_finance','picpay','infinitepay','stone','paypal','efi','openpix'], true)) { $payment_method = 'mercadopago'; }
         $receiver_provider = (string)get_post_meta($event_id, '_wpie_receiver_provider', true);
         if ($receiver_provider === '' || $receiver_provider === 'inherit') { $receiver_provider = (string)get_user_meta((int)$event->post_author, '_wpie_receiver_provider', true); }
         if ($receiver_provider === '') { $receiver_provider = 'mercadopago'; }
@@ -359,6 +383,7 @@ final class WPIE_Commerce {
         if ($payment_method === 'efi' && !WPIE_Efi_Pix::configured((int)$event->post_author, $event_id)) { wp_die(esc_html__('Efí Pix ainda não está configurada e aprovada para este organizador.', 'wp-ingresso-evento'), 409); }
         if ($payment_method === 'openpix' && !WPIE_OpenPix::configured((int)$event->post_author, $event_id)) { wp_die(esc_html__('OpenPix/Woovi ainda não está configurada e aprovada para este organizador.', 'wp-ingresso-evento'), 409); }
         if ($payment_method === 'celcoin_itp' && (!class_exists('WPIE_Celcoin_ITP') || !WPIE_Celcoin_ITP::configured())) { wp_die(esc_html__('Open Finance via Celcoin ainda não está credenciado e habilitado pelo administrador.', 'wp-ingresso-evento'), 409); }
+        if ($payment_method === 'efi_open_finance' && (!class_exists('WPIE_Efi_Open_Finance') || !WPIE_Efi_Open_Finance::configured())) { wp_die(esc_html__('Open Finance via Efí ainda não está credenciado e habilitado pelo administrador.', 'wp-ingresso-evento'), 409); }
         $gateway_admin = get_option('wpie_gateway_admin', []);
         if ($payment_method === 'mercadopago' && is_array($gateway_admin) && !empty($gateway_admin['mercadopago']) &&
             (empty($gateway_admin['mercadopago']['enabled']) || empty($gateway_admin['mercadopago']['commercial_approved']) || empty($gateway_admin['mercadopago']['technical_approved']))) {
@@ -485,6 +510,29 @@ final class WPIE_Commerce {
             }
             update_post_meta($order_id, '_wpie_celcoin_distribution_status', $fee_total > 0 ? 'platform_fee_receivable_not_split' : 'no_platform_fee');
             wp_redirect($itp_url); exit;
+        }
+        if ($payment_method === 'efi_open_finance') {
+            $profiles = get_user_meta((int)$event->post_author, '_wpie_receiver_profiles', true);
+            $receiver = is_array($profiles) ? (array)($profiles['efi_open_finance'] ?? []) : [];
+            $event_profiles = get_post_meta($event_id, '_wpie_receiver_profiles', true);
+            if (is_array($event_profiles) && is_array($event_profiles['efi_open_finance'] ?? null)) {
+                $receiver = array_merge($receiver, array_filter($event_profiles['efi_open_finance'], static fn($value) => $value !== '' && $value !== null));
+            }
+            foreach (['efi_of_pix_key','efi_of_name','efi_of_document'] as $field) {
+                $receiver[$field] = WPIE_Celcoin_ITP::decrypt((string)($receiver[$field] ?? ''));
+            }
+            $buyer_cpf = sanitize_text_field(wp_unslash($_POST['buyer_cpf'] ?? ''));
+            $participant_id = sanitize_text_field(wp_unslash($_POST['efi_of_participant'] ?? ''));
+            $redirect_url = WPIE_Efi_Open_Finance::create_payment($order_id, $buyer_cpf, $participant_id, $receiver, $face_total + $fee_total);
+            if (is_wp_error($redirect_url)) {
+                $this->release_inventory($event_id, $items);
+                if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); }
+                update_post_meta($order_id, '_wpie_order_status', 'failed');
+                wp_die(esc_html($redirect_url->get_error_message()), 502);
+            }
+            update_post_meta($order_id, '_wpie_efi_of_distribution_status', $fee_total > 0 ? 'platform_fee_due_not_split' : 'no_platform_fee');
+            wp_redirect($redirect_url);
+            exit;
         }
         if ($payment_method === 'efi') {
             $efi_charge = WPIE_Efi_Pix::create_charge($order_id, (int)$event->post_author, $event_id, $face_total + $fee_total);
@@ -926,6 +974,8 @@ final class WPIE_Commerce {
         register_rest_route('wpie/v1','/paypal-return',['methods'=>'GET','callback'=>[$this,'paypal_return'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/paypal-webhook',['methods'=>'POST','callback'=>[$this,'paypal_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/efi-webhook',['methods'=>'POST','callback'=>[$this,'efi_webhook'],'permission_callback'=>'__return_true']);
+        register_rest_route('wpie/v1','/efi-of-return',['methods'=>'GET','callback'=>['WPIE_Efi_Open_Finance','callback'],'permission_callback'=>'__return_true']);
+        register_rest_route('wpie/v1','/efi-of-webhook',['methods'=>'POST','callback'=>['WPIE_Efi_Open_Finance','webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/openpix-webhook',['methods'=>'POST','callback'=>[$this,'openpix_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/check-in',['methods'=>'POST','callback'=>[$this,'check_in'],'permission_callback'=>function(){return is_user_logged_in() && (current_user_can('manage_options') || current_user_can('edit_others_posts'));},'args'=>[
             'serial'=>['required'=>true,'type'=>'string'],'key'=>['required'=>true,'type'=>'string']
