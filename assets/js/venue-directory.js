@@ -39,7 +39,11 @@
     });
     input.addEventListener('change', function () {
       const option = Array.from(list.options).find(function (item) { return item.value === input.value; });
-      if (option && option.dataset.address) address.value = option.dataset.address;
+      if (option && option.dataset.address) {
+        address.value = option.dataset.address;
+        const eventAddress = form.querySelector('#wpie-event-address');
+        if (eventAddress) { eventAddress.value = option.dataset.address; eventAddress.dispatchEvent(new Event('input', { bubbles: true })); }
+      }
     });
     toggle.addEventListener('click', function () {
       const opening = panel.hidden;
@@ -64,7 +68,7 @@
         if (!result || !result.success) throw new Error(result && result.data && result.data.message ? result.data.message : 'Não foi possível salvar o local.');
         input.value = result.data.name;
         const existingAddress = form.querySelector('#wpie-event-address');
-        if (existingAddress) existingAddress.value = result.data.address;
+        if (existingAddress) { existingAddress.value = result.data.address; existingAddress.dispatchEvent(new Event('input', { bubbles: true })); }
         feedback.textContent = result.data.message;
         panel.hidden = true;
         toggle.setAttribute('aria-expanded', 'false');
