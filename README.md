@@ -192,4 +192,25 @@ Em **Eventos → Gateways e recebimentos → Open Finance — iniciação de pag
 - **Iniciador:** declara infraestrutura ITP e APIs de iniciação: [produto de iniciação](https://iniciador.com.br/infraestrutura/iniciadora-de-pagamentos).
 - **WePayOut e Trio:** constam entre as instituições habilitadas como ITP; a documentação/API comercial e o processo de onboarding precisam ser fornecidos e confirmados por cada parceiro: [referência de mercado](https://finsidersbrasil.com.br/economia-open/klavi-trio-e-wepayout-recebem-sinal-verde-para-operar-como-itp-no-open-finance/).
 
-**Limite funcional importante:** para Efí Bank, Klavi, Iniciador, WePayOut e Trio, esta entrega adiciona o cadastro administrativo e o armazenamento seguro das configurações. Ela não implementa os respectivos fluxos OAuth, certificados, iniciação, callbacks, webhooks, consulta de status ou conciliação; portanto, esses parceiros não são habilitados no checkout e não devem ser apresentados como meios de pagamento operacionais. Cada adaptador será liberado somente depois de receber a documentação técnica oficial, concluir a implementação e passar por testes reais em sandbox e homologação comercial. A configuração da Efí Pix imediata existente é separada da futura integração Efí Open Finance.
+**Estado atual dos adaptadores:** Efí Bank possui o primeiro adaptador Open Finance integrado ao checkout, descrito abaixo. Celcoin mantém seu fluxo ITP existente. Klavi, Iniciador, WePayOut e Trio continuam apenas com cadastro administrativo de credenciais; não aparecem como opções operacionais de checkout até que os respectivos adaptadores sejam implementados com documentação oficial e homologados. A configuração Efí Pix imediata é independente da Efí Open Finance.
+
+### Efí Bank — adaptador Open Finance
+
+O adaptador usa as credenciais da aplicação Efí cadastradas pelo administrador em **Gateways e recebimentos → Open Finance → Efí Bank** e os dados do recebedor cadastrados pelo organizador em **Meus dados → Recebimentos → Efí Bank — Open Finance**. O organizador informa chave Pix, nome e CPF/CNPJ do titular; o comprador informa CPF e seleciona a instituição pagadora carregada pelo endpoint oficial de participantes.
+
+Na aplicação Efí, habilite os escopos:
+
+- `gn.opb.participants.read` — listar instituições pagadoras;
+- `gn.opb.payment.pix.send` — iniciar Pix;
+- `gn.opb.payment.pix.read` — consultar pagamentos para conciliação;
+- `gn.opb.config.write` — registrar URLs de retorno e webhook.
+
+O administrador deve cadastrar Client ID, Client Secret, certificado PEM público, chave privada PEM correspondente, senha do certificado (se houver) e segredo HMAC. O plugin usa OAuth2 Client Credentials e mTLS em todas as chamadas, com verificação TLS habilitada. O certificado e a chave são descriptografados apenas durante a requisição e gravados temporariamente com permissão restrita; o transporte usa cURL ou streams HTTPS com certificado cliente.
+
+Antes da primeira iniciação, o adaptador configura a URL de retorno `/wp-json/wpie/v1/efi-of-return` e o webhook `/wp-json/wpie/v1/efi-of-webhook` por `PUT /v1/config`, usando proteção HMAC. A iniciação `POST /v1/pagamentos/pix` envia `x-idempotency-key`, CPF do pagador, identificador do participante, chave Pix do favorecido, valor e referência única do pedido. O comprador é redirecionado ao `redirectURI` devolvido pela Efí.
+
+O retorno do navegador e o webhook **não confirmam o pedido por si só**. O webhook valida HMAC e agenda conciliação; o plugin consulta `GET /v1/pagamentos/pix` e confere identificador de pagamento, referência própria, valor exato e status `aceito` antes de emitir ingressos. Status rejeitado/cancelado/expirado libera a reserva; pagamentos aceitos após expiração ficam para revisão administrativa, sem emissão automática.
+
+**Recebimento e taxa:** a iniciação direciona o valor integral à chave Pix do organizador. A API ITP não executa split neste fluxo; a taxa da plataforma fica registrada para conciliação/repasse posterior. Não há retenção automática da taxa.
+
+**Homologação:** a Efí informa que o sandbox de iniciação Pix por chave aceita somente a chave de teste `[email protected]`; outros valores podem resultar em HTTP 422. É necessário cadastrar credenciais e certificado reais de homologação e testar autorização, retorno, webhook HMAC, consulta, rejeição, expiração, duplicidade e conciliação antes de marcar a homologação técnica como concluída. O adaptador está implementado no código, mas não foi possível executar uma transação real neste ambiente sem as credenciais e o certificado da conta Efí.
