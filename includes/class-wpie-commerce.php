@@ -319,14 +319,97 @@ final class WPIE_Commerce {
         return $methods;
     }
 
+    /**
+     * Render the saved room layout on the public event page for table sales.
+     */
+    private function render_public_seating_map(int $event_id): string {
+        $layout = get_post_meta($event_id, '_wpie_event_layout', true);
+        if (!is_array($layout)) { $layout = []; }
+        $rows = max(1, min(30, (int)($layout['rows'] ?? 8)));
+        $cols = max(1, min(30, (int)($layout['cols'] ?? 12)));
+        $cells = is_array($layout['cells'] ?? null) ? $layout['cells'] : [];
+
+        if (($layout['mode'] ?? 'grid') === 'automatic') {
+            $cells = [];
+            $sw = max(1, min($cols, (int)($layout['stage_width'] ?? 3)));
+            $sh = max(1, min($rows, (int)($layout['stage_height'] ?? 1)));
+            $sp = $layout['stage_position'] ?? 'top';
+            $sr = $sp === 'top' ? 0 : ($sp === 'bottom' ? max(0, $rows - $sh) : (int)floor(($rows - $sh) / 2));
+            $sc = $sp === 'left' ? 0 : ($sp === 'right' ? max(0, $cols - $sw) : (int)floor(($cols - $sw) / 2));
+            for ($r = $sr; $r < min($rows, $sr + $sh); $r++) {
+                for ($col = $sc; $col < min($cols, $sc + $sw); $col++) { $cells[$r . ',' . $col] = 'stage'; }
+            }
+            if (!empty($layout['dance_enabled'])) {
+                $dw = max(1, min($cols, (int)($layout['dance_width'] ?? 4)));
+                $dh = max(1, min($rows, (int)($layout['dance_height'] ?? 2)));
+                $dp = $layout['dance_position'] ?? 'center';
+                $dr = $dp === 'front' ? max(0, $rows - $dh - 1) : ($dp === 'back' ? 1 : (int)floor(($rows - $dh) / 2));
+                $dc = $dp === 'left' ? 1 : ($dp === 'right' ? max(0, $cols - $dw - 1) : (int)floor(($cols - $dw) / 2));
+                for ($r = $dr; $r < min($rows, $dr + $dh); $r++) {
+                    for ($col = $dc; $col < min($cols, $dc + $dw); $col++) { $cells[$r . ',' . $col] = 'dance'; }
+                }
+            }
+            $target = max(0, min(400, (int)($layout['table_rows'] ?? 3) * (int)($layout['table_cols'] ?? 4)));
+            $placed = 0;
+            for ($r = 0; $r < $rows && $placed < $target; $r++) {
+                for ($col = 0; $col < $cols && $placed < $target; $col++) {
+                    $key = $r . ',' . $col;
+                    if (isset($cells[$key]) || $r % 2 !== 0 || $col % 2 !== 0) { continue; }
+                    if (!empty($layout['tables_around_dance']) && !empty($layout['dance_enabled']) &&
+                        abs($r - (int)floor($rows / 2)) <= 2 && abs($col - (int)floor($cols / 2)) <= 3) { continue; }
+                    $cells[$key] = 'table';
+                    $placed++;
+                }
+            }
+        }
+
+        // A first-time table event still gets a visible, editable default room plan.
+        if (!$layout && !$cells) {
+            $rows = 8; $cols = 12;
+            for ($r = 0; $r < $rows; $r++) {
+                for ($col = 0; $col < $cols; $col++) {
+                    if ($r === 0 && $col >= 4 && $col <= 7) { $cells[$r . ',' . $col] = 'stage'; }
+                    elseif ($r >= 2 && $r <= 5 && $col >= 2 && $col <= 9 && $r % 2 === 0 && $col % 2 === 0) { $cells[$r . ',' . $col] = 'table'; }
+                }
+            }
+        }
+
+        $table_cells = array_filter($cells, static fn($kind) => $kind === 'table');
+        ob_start();
+        echo '<section class="wpie-public-seating-map" aria-labelledby="wpie-public-map-title">';
+        echo '<h2 id="wpie-public-map-title">' . esc_html__('Mapa de mesas', 'wp-ingresso-evento') . '</h2>';
+        if (!$table_cells) {
+            echo '<p>' . esc_html__('A disposição do salão ainda não possui mesas configuradas. A organização deve configurar o mapa no painel do evento.', 'wp-ingresso-evento') . '</p>';
+        } else {
+            echo '<p class="wpie-public-map-description">' . esc_html__('Visualização da disposição do salão. Selecione a mesa desejada nas opções de compra.', 'wp-ingresso-evento') . '</p>';
+            echo '<div class="wpie-public-map-scroll"><div class="wpie-public-map-grid" style="grid-template-columns:repeat(' . esc_attr($cols) . ',minmax(34px,1fr))">';
+            for ($r = 0; $r < $rows; $r++) {
+                for ($col = 0; $col < $cols; $col++) {
+                    $kind = $cells[$r . ',' . $col] ?? '';
+                    $class = $kind === 'table' ? 'is-table' : ($kind === 'stage' ? 'is-stage' : ($kind === 'dance' ? 'is-dance' : 'is-empty'));
+                    $symbol = $kind === 'table' ? 'M' : ($kind === 'stage' ? esc_html__('PALCO', 'wp-ingresso-evento') : ($kind === 'dance' ? esc_html__('PISTA', 'wp-ingresso-evento') : ''));
+                    echo '<span class="wpie-public-map-cell ' . esc_attr($class) . '">' . esc_html($symbol) . '</span>';
+                }
+            }
+            echo '</div></div><div class="wpie-public-map-legend"><span><i class="is-table"></i>' . esc_html__('Mesa', 'wp-ingresso-evento') . '</span><span><i class="is-stage"></i>' . esc_html__('Palco', 'wp-ingresso-evento') . '</span><span><i class="is-dance"></i>' . esc_html__('Pista', 'wp-ingresso-evento') . '</span></div>';
+        }
+        echo '</section>';
+        return (string) ob_get_clean();
+    }
+
     public function append_purchase_form(string $content): string {
         if (!is_singular('wpie_event') || !in_the_loop() || !is_main_query()) { return $content; }
         $event_id = get_the_ID();
         $mode = get_post_meta($event_id, '_wpie_sales_mode', true) ?: 'tickets';
         $sectors = get_post_meta($event_id, self::SECTOR_META, true);
-        if (!is_array($sectors) || !$sectors) { return $content; }
-        wp_enqueue_style('wpie-public'); wp_enqueue_script('wpie-commerce');
+        if (!is_array($sectors)) { $sectors = []; }
+        wp_enqueue_style('wpie-public');
+        if ($sectors) { wp_enqueue_script('wpie-commerce'); }
         ob_start();
+        if ($mode === 'tables' || $mode === 'both') {
+            echo $this->render_public_seating_map($event_id);
+        }
+        if ($sectors) {
         echo '<section class="wpie-purchase"><h2>' . esc_html__('Comprar ingressos ou mesas', 'wp-ingresso-evento') . '</h2>';
         if (!is_user_logged_in()) {
             echo '<p>' . esc_html__('Entre ou crie uma conta para continuar a compra.', 'wp-ingresso-evento') . ' <a href="' . esc_url(wp_login_url(get_permalink($event_id))) . '">' . esc_html__('Entrar', 'wp-ingresso-evento') . '</a></p>';
@@ -389,6 +472,7 @@ final class WPIE_Commerce {
             echo '<button type="submit" class="wpie-buy-submit">' . esc_html__('Continuar para pagamento','wp-ingresso-evento') . '</button></form>';
         }
         echo '</section>';
+        }
         $efi_order_id = absint($_GET['wpie_efi_order'] ?? 0);
         if ($efi_order_id && (int)get_post_meta($efi_order_id, '_wpie_event_id', true) === $event_id && (int)get_post_field('post_author', $efi_order_id) === get_current_user_id() && get_post_meta($efi_order_id, '_wpie_payment_provider', true) === 'efi' && get_post_meta($efi_order_id, '_wpie_order_status', true) === 'pending') {
             $efi_payload = (string)get_post_meta($efi_order_id, '_wpie_efi_pix_copy_paste', true);
