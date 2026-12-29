@@ -8,6 +8,45 @@ final class WPIE_WEPayments {
     private static function settings():array{$all=get_option('wpie_gateway_admin',[]);return is_array($all['wepayments']??null)?$all['wepayments']:[];}
     private static function credential(string $field):string{return WPIE_Gateway_Admin::platform_credential('wepayments',$field);}
     private static function base():string{return (self::settings()['environment']??'sandbox')==='production'?self::PRODUCTION:self::SANDBOX;}
+    public static function register_webhooks() {
+        $api_key = self::credential('api_key');
+        $secret = self::credential('webhook_secret');
+        $url = rest_url('wpie/v1/wepayments-webhook');
+        if ($api_key === '' || $secret === '') return new WP_Error('wpie_wepayments_webhook_credentials',__('Configure API Key e segredo HMAC antes de registrar os webhooks.','wp-ingresso-evento'));
+        if (wp_parse_url($url, PHP_URL_SCHEME) !== 'https') return new WP_Error('wpie_wepayments_webhook_https',__('A URL do WordPress precisa ser HTTPS público para registrar webhooks WEpayments. localhost/HTTP não é aceito pelo provedor.','wp-ingresso-evento'));
+        $path='/v2/register/companies/webhooks';
+        $registered=self::request('GET',$path);
+        if (is_wp_error($registered)) return $registered;
+        if (isset($registered['data']) && is_array($registered['data'])) $registered=$registered['data'];
+        if (!is_array($registered)) return new WP_Error('wpie_wepayments_webhook_query',__('Resposta inválida ao consultar webhooks WEpayments.','wp-ingresso-evento'));
+        $current=null;
+        foreach ($registered as $item) { if (is_array($item) && (string)($item['url']??'')===$url) { $current=$item; break; } }
+        $body=['events'=>['payin','payout'],'url'=>$url,'secret'=>$secret];
+        if ($current) {
+            $events=is_array($current['events']??null)?$current['events']:[];
+            $same=in_array('payin',$events,true)&&in_array('payout',$events,true)&&is_string($current['secret']??null)&&hash_equals($secret,$current['secret']);
+            if (!$same) { $updated=self::request('PUT',$path,$body); if (is_wp_error($updated)) return $updated; }
+        } else {
+            $created=self::request('POST',$path,$body);
+            if (is_wp_error($created)) return $created;
+        }
+        $verified=self::request('GET',$path);
+        if (is_wp_error($verified)) return $verified;
+        if (isset($verified['data']) && is_array($verified['data'])) $verified=$verified['data'];
+        $ok=false;
+        if (is_array($verified)) foreach ($verified as $item) {
+            if (!is_array($item)||(string)($item['url']??'')!==$url) continue;
+            $events=is_array($item['events']??null)?$item['events']:[];
+            if (in_array('payin',$events,true)&&in_array('payout',$events,true)&&is_string($item['secret']??null)&&hash_equals($secret,$item['secret'])) { $ok=true; break; }
+        }
+        $all=get_option('wpie_gateway_admin',[]);
+        if (!is_array($all)) $all=[];
+        if (!is_array($all['wepayments']??null)) $all['wepayments']=[];
+        $all['wepayments']['webhook_registered']=$ok?1:0;
+        update_option('wpie_gateway_admin',$all,false);
+        return $ok ? true : new WP_Error('wpie_wepayments_webhook_verify',__('A WEpayments não confirmou a URL, os eventos Payin/Payout e o segredo HMAC configurados.','wp-ingresso-evento'));
+    }
+
     public static function configured():bool{$s=self::settings();return !empty($s['enabled'])&&!empty($s['commercial_approved'])&&!empty($s['technical_approved'])&&!empty($s['multi_organizer_authorized'])&&!empty($s['merchant_model_confirmed'])&&!empty($s['wallet_settlement_confirmed'])&&!empty($s['webhook_registered'])&&self::credential('api_key')!==''&&self::credential('webhook_secret')!=='';}
     private static function request(string $method,string $path,?array $body=null){
         if(self::credential('api_key')==='')return new WP_Error('wpie_wepayments_credentials',__('API Key WEpayments não configurada.','wp-ingresso-evento'));

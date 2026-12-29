@@ -83,6 +83,8 @@ final class WPIE_Gateway_Admin {
         $fee = get_option('wpie_settings', []);
         echo '<div class="wrap"><h1>' . esc_html__('Gateways, credenciamento e taxa de serviço', 'wp-ingresso-evento') . '</h1>';
         if (isset($_GET['wpie_gateway_saved'])) { echo '<div class="notice notice-success"><p>' . esc_html__('Configurações salvas.', 'wp-ingresso-evento') . '</p></div>'; }
+        if (($_GET['wpie_wepayments_webhook'] ?? '') === 'success') { echo '<div class="notice notice-success"><p>' . esc_html__('Webhook WEpayments registrado e conferido pela consulta da API.', 'wp-ingresso-evento') . '</p></div>'; }
+        elseif (($_GET['wpie_wepayments_webhook'] ?? '') === 'error') { echo '<div class="notice notice-error"><p>' . esc_html__('Não foi possível registrar/conferir o webhook WEpayments. Verifique HTTPS público, credenciais, segredo e eventos já registrados na conta.', 'wp-ingresso-evento') . '</p></div>'; }
         echo '<p>' . esc_html__('Cadastre as credenciais comerciais e técnicas da plataforma. Segredos são armazenados criptografados no servidor e nunca são exibidos novamente.', 'wp-ingresso-evento') . '</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_gateway_admin">';
         wp_nonce_field('wpie_save_gateway_admin');
@@ -114,11 +116,13 @@ final class WPIE_Gateway_Admin {
             echo '<p><label><input type="checkbox" disabled ' . checked($ready && $adapter, true, false) . '> Disponível no checkout (controle automático; não pode ser forçado manualmente)</label></p>';
             if ($key === 'wepayments') {
                 echo '<p class="description">' . esc_html__('API convencional separada de Open Finance: Payin Pix via POST /v2/payin/payments e Payout Pix via POST /v2/payout/transfers. merchant_id seleciona a conta da transação; não representa split.', 'wp-ingresso-evento') . '</p>';
-                foreach (['multi_organizer_authorized'=>'WEpayments autorizou formalmente operação multi-organizador/submerchants','merchant_model_confirmed'=>'Modelo de merchants/submerchants e titularidade das contas recebedoras confirmados','wallet_settlement_confirmed'=>'Titularidade das wallets e regras de liquidação/saque confirmadas','webhook_registered'=>'Webhooks Payin e Payout registrados no painel/API WEpayments com segredo HMAC ativo','payout_authorized'=>'Payout autorizado contratualmente para repasses'] as $gate => $label) {
+                foreach (['multi_organizer_authorized'=>'WEpayments autorizou formalmente operação multi-organizador/submerchants','merchant_model_confirmed'=>'Modelo de merchants/submerchants e titularidade das contas recebedoras confirmados','wallet_settlement_confirmed'=>'Titularidade das wallets e regras de liquidação/saque confirmadas','payout_authorized'=>'Payout autorizado contratualmente para repasses'] as $gate => $label) {
                     echo '<p><label><input type="checkbox" name="providers[wepayments][' . esc_attr($gate) . ']" value="1" ' . checked(!empty($p[$gate]), true, false) . '> ' . esc_html($label) . '</label></p>';
                 }
                 echo '<p class="description">' . esc_html__('Checkout bloqueado até confirmar autorização multi-organizador, modelo de merchants, liquidação das wallets e registro de webhooks HMAC Payin/Payout no parceiro, além de credenciais e homologação. Payout exige autorização específica. Sem split presumido.', 'wp-ingresso-evento') . '</p>';
-                echo '<p><strong>Webhook:</strong> <code>' . esc_html(rest_url('wpie/v1/wepayments-webhook')) . '</code><br><span class="description">Registre no painel/API WEpayments os eventos Payin e Payout para esta URL com segredo HMAC. A URL por transação é ignorada quando há webhook registrado. Só marque o controle após validar a entrega assinada.</span></p>';
+                echo '<p><strong>Webhook:</strong> <code>' . esc_html(rest_url('wpie/v1/wepayments-webhook')) . '</code><br><span class="description">O plugin registra os eventos Payin e Payout e consulta a API para conferir URL, eventos e segredo HMAC. Exige URL HTTPS pública e API Key com permissão de gerenciamento de webhooks. Salve primeiro as credenciais.</span></p>';
+                echo '<p><strong>' . (!empty($p['webhook_registered']) ? esc_html__('Webhook HMAC confirmado pela API', 'wp-ingresso-evento') : esc_html__('Webhook HMAC ainda não confirmado', 'wp-ingresso-evento')) . '</strong></p>';
+                echo '<p><button type="submit" class="button button-secondary" name="register_wepayments_webhooks" value="1">' . esc_html__('Registrar / verificar webhooks WEpayments', 'wp-ingresso-evento') . '</button></p>';
             }
             echo '</div></details>';
         }
@@ -403,7 +407,7 @@ final class WPIE_Gateway_Admin {
                 'multi_organizer_authorized' => ($key === 'wepayments' && !empty($raw['multi_organizer_authorized'])) ? 1 : 0,
                 'merchant_model_confirmed' => ($key === 'wepayments' && !empty($raw['merchant_model_confirmed'])) ? 1 : 0,
                 'wallet_settlement_confirmed' => ($key === 'wepayments' && !empty($raw['wallet_settlement_confirmed'])) ? 1 : 0,
-                'webhook_registered' => ($key === 'wepayments' && !empty($raw['webhook_registered'])) ? 1 : 0,
+                'webhook_registered' => 0,
                 'payout_authorized' => ($key === 'wepayments' && !empty($raw['payout_authorized'])) ? 1 : 0,
                 'environment' => (($raw['environment'] ?? '') === 'production') ? 'production' : 'sandbox',
             ];
@@ -413,12 +417,16 @@ final class WPIE_Gateway_Admin {
             }
         }
         update_option('wpie_gateway_admin', $saved, false);
+        $webhook_result = null;
+        if (!empty($_POST['register_wepayments_webhooks'])) { $webhook_result = WPIE_WEPayments::register_webhooks(); }
         $fee_type = (($_POST['service_fee_type'] ?? '') === 'fixed') ? 'fixed' : 'percent';
         $fee_value = max(0, min(100, (float)($_POST['service_fee_value'] ?? 0)));
         $general = get_option('wpie_settings', []);
         $general['service_fee_type'] = $fee_type; $general['service_fee_value'] = $fee_value;
         update_option('wpie_settings', $general, false);
-        wp_safe_redirect(add_query_arg('wpie_gateway_saved', '1', admin_url('edit.php?post_type=wpie_event&page=wpie-gateways'))); exit;
+        $redirect_args = ['wpie_gateway_saved' => '1'];
+        if (!empty($_POST['register_wepayments_webhooks'])) { $redirect_args['wpie_wepayments_webhook'] = is_wp_error($webhook_result) ? 'error' : 'success'; }
+        wp_safe_redirect(add_query_arg($redirect_args, admin_url('edit.php?post_type=wpie_event&page=wpie-gateways'))); exit;
     }
 
     public function save_open_finance(): void {

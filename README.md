@@ -275,3 +275,10 @@ Documentação: [WEpayments API](https://docs.wepayout.co/), [Create Charge](htt
 A API distingue callbacks `notification_url` (assinatura legada por API Key) de webhooks registrados por evento com segredo HMAC. Para usar o HMAC-SHA256 recomendado, registre os eventos `payin` e `payout` para `/wp-json/wpie/v1/wepayments-webhook` na conta WEpayments e configure o mesmo segredo no plugin. Quando um webhook de conta está registrado, a WEpayments ignora a `notification_url` enviada em cada transação. O checkout agora exige a confirmação explícita desse registro, além da credencial e do segredo. Consulte [Webhook Signature](https://docs.wepayout.co/concepts/webhooks) e [Webhook Setup](https://docs.wepayout.co/api-reference/account/webhook/webhook-setup).
 
 A conciliação Payin agora também exige moeda BRL, ID de cobrança igual ao evento, invoice, merchant, valor e crédito integral em status 4. Eventos duplicados são idempotentes; créditos após expiração são encaminhados para revisão e não emitem ingressos. O Payout utiliza valor decimal na criação conforme contrato da API; a consulta retorna valor em centavos e status final Paid (3).
+
+
+### Registro automatizado de webhooks WEpayments
+
+Na tela de gateways, salve primeiro API Key e segredo HMAC e use **Registrar / verificar webhooks WEpayments**. O plugin consulta `GET /v2/register/companies/webhooks`, registra ou atualiza a URL com os eventos `payin` e `payout` e o segredo HMAC, consulta novamente e só libera o gate de webhook se URL, eventos e segredo retornarem iguais. A API usa `events` (array), `url`, `secret` e, opcionalmente, `account_id`; subcontas sem webhook próprio podem usar o webhook da conta principal. Fonte: [Webhook Setup](https://docs.wepayout.co/api-reference/account/webhook/webhook-setup) e [Webhook Query](https://docs.wepayout.co/api-reference/account/webhook/webhook-query).
+
+**Ambiente local:** o provedor exige URL HTTPS pública. Um endereço `http://localhost` não pode receber webhooks do parceiro e o botão recusa o registro sem HTTPS. Use um domínio de homologação com TLS ou um túnel HTTPS temporário controlado para testar a entrega.
