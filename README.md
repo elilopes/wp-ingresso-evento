@@ -168,3 +168,16 @@ O formulário tem uma única configuração central em **Eventos → Configuraç
 - **Outros editores:** use o shortcode `[wpie_cadastro_evento]`.
 
 Antes de publicar, habilite **Cadastro de eventos** e **Formulário personalizado** em Eventos → Configurações. Os widgets e módulos só são registrados quando o respectivo construtor está ativo. O SeedProd utiliza o suporte nativo a shortcodes do WordPress; não há um widget SeedProd proprietário nesta versão.
+
+
+### Diretório reutilizável de locais
+
+No campo **Local do evento**, o organizador pode pesquisar locais já cadastrados e abrir **Salvar local** para registrar o nome e o endereço. Novos locais entram como pendentes de aprovação; depois de publicados pela administração, ficam disponíveis na pesquisa pública dos formulários. Locais pendentes podem ser reutilizados pelo organizador que os cadastrou quando estiver autenticado. A administração gerencia os registros em **Eventos → Locais cadastrados**.
+
+### Visibilidade e formulário retrátil nos editores
+
+Gutenberg, Elementor, Beaver Builder e Divi oferecem controles para exibir/ocultar o formulário completo, torná-lo retrátil e definir se começa recolhido. No SeedProd, use os mesmos atributos no bloco Shortcode:
+
+- Ocultar o formulário: `[wpie_cadastro_evento show_form="no"]`
+- Formulário retrátil inicialmente expandido: `[wpie_cadastro_evento heading="Cadastrar evento" collapsible="yes"]`
+- Formulário retrátil inicialmente recolhido: `[wpie_cadastro_evento heading="Cadastrar evento" collapsible="yes" collapsed="yes"]`
