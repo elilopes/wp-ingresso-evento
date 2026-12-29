@@ -61,7 +61,7 @@ final class WPIE_Efi_Open_Finance {
                 CURLOPT_SSLKEY=>$key_path,
                 CURLOPT_SSLKEYTYPE=>'PEM',
             ];
-            if ($password !== '') { $options[CURLOPT_SSLCERTPASSWD] = $password; }
+            if ($password !== '') {\n                if (defined('CURLOPT_SSLCERTPASSWD')) { $options[CURLOPT_SSLCERTPASSWD] = $password; }\n                if (defined('CURLOPT_SSLKEYPASSWD')) { $options[CURLOPT_SSLKEYPASSWD] = $password; }\n            }
             if ($body !== null) { $options[CURLOPT_POSTFIELDS] = $body; }
             curl_setopt_array($handle, $options);
             $response_body = curl_exec($handle);
@@ -210,7 +210,7 @@ final class WPIE_Efi_Open_Finance {
     }
 
     private static function configure_urls() {
-        $cache_key = 'wpie_efi_of_urls_' . md5(self::base_url());
+        $cache_key = 'wpie_efi_of_urls_' . md5(self::base_url() . rest_url('wpie/v1/efi-of-return') . rest_url('wpie/v1/efi-of-webhook'));
         if (get_transient($cache_key)) { return true; }
         $secret = self::credential('webhook_secret');
         $result = self::request('PUT', '/v1/config', [
@@ -344,13 +344,18 @@ final class WPIE_Efi_Open_Finance {
         $created = (string)get_post_meta($order_id, '_wpie_efi_of_created_at', true);
         if (!$payment_id || !$own_id || !$created) { return new WP_Error('wpie_efi_of_order_data', 'Pedido sem dados de conciliação Efí.'); }
         $date = gmdate('Y-m-d', strtotime($created));
-        $result = self::request('GET', '/v1/pagamentos/pix?inicio=' . rawurlencode($date) . '&fim=' . rawurlencode($date));
-        if (is_wp_error($result)) { return $result; }
-        foreach ((array)($result['pagamentos'] ?? []) as $payment) {
-            if ((string)($payment['identificadorPagamento'] ?? '') === $payment_id &&
-                (string)($payment['idProprio'] ?? '') === $own_id) {
-                return $payment;
+        for ($page = 1; $page <= 10; $page++) {
+            $result = self::request('GET', '/v1/pagamentos/pix?inicio=' . rawurlencode($date) . '&fim=' . rawurlencode($date) . '&quantidade=100&pagina=' . $page);
+            if (is_wp_error($result)) { return $result; }
+            foreach ((array)($result['pagamentos'] ?? []) as $payment) {
+                if ((string)($payment['identificadorPagamento'] ?? '') === $payment_id &&
+                    (string)($payment['idProprio'] ?? '') === $own_id) {
+                    return $payment;
+                }
             }
+            $total = absint($result['total'] ?? 0);
+            $per_page = max(1, absint($result['porPagina'] ?? 100));
+            if (!$total || $page * $per_page >= $total || empty($result['pagamentos'])) { break; }
         }
         return new WP_Error('wpie_efi_of_payment_pending', 'Pagamento ainda não consta na consulta de conciliação da Efí.');
     }
