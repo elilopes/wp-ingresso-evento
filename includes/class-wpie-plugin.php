@@ -46,6 +46,10 @@ final class WPIE_Plugin {
     }
     public function register_assets(): void {
         wp_register_style('wpie-public', WPIE_URL . 'assets/css/public.css', [], WPIE_VERSION);
+        wp_register_style('wpie-leaflet', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', [], '1.9.4');
+        wp_register_style('wpie-map-picker', WPIE_URL . 'assets/css/map-picker.css', ['wpie-public','wpie-leaflet'], WPIE_VERSION);
+        wp_register_script('wpie-leaflet', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', [], '1.9.4', true);
+        wp_register_script('wpie-map-picker', WPIE_URL . 'assets/js/map-picker.js', ['wpie-leaflet'], WPIE_VERSION, true);
     }
     public function register_shortcodes(): void {
         add_shortcode('wpie_eventos', [$this, 'render_events']);
@@ -182,14 +186,19 @@ final class WPIE_Plugin {
     public function render_submission_form(): string {
         $s=get_option('wpie_settings',[]);
         if(empty($s['submission_enabled']) || (isset($s['form_enabled']) && empty($s['form_enabled']))) return current_user_can('manage_options')?'<p>O cadastro de eventos ou o formulário está desabilitado nas configurações do plugin.</p>':'';
-        wp_enqueue_style('wpie-public');$fields=$this->get_form_fields();ob_start(); ?>
+        wp_enqueue_style('wpie-public');$fields=$this->get_form_fields();$has_address=false;foreach($fields as $configured_field){if(($configured_field['key']??'')==='address'&&($configured_field['type']??'')==='text'){$has_address=true;break;}}if($has_address){wp_enqueue_style('wpie-map-picker');wp_enqueue_script('wpie-map-picker');}ob_start(); ?>
         <form class="wpie-submission" method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
         <input type="hidden" name="action" value="wpie_submit_event"><?php wp_nonce_field('wpie_submit_event','wpie_nonce'); ?>
         <?php $section='';foreach($fields as $field):$key=$field['key'];$type=$field['type'];$label=$field['label'];$required=!empty($field['required']);if(($field['section']??'')!==$section){$section=(string)($field['section']??'');if($section!=='')echo '<h3>'.esc_html($section).'</h3>';}$name='wpie_fields['.$key.']';$options=preg_split('/\r?\n/',(string)($field['options']??'')); ?>
         <p class="wpie-field wpie-field-<?php echo esc_attr($type); ?>"><?php if($type==='checkbox'): ?><label><input type="checkbox" name="<?php echo esc_attr($name); ?>" value="1" <?php echo $required?'required':''; ?>> <?php echo esc_html($label); ?></label>
+        <?php elseif($key==='address' && $type==='text'): ?>
+            <div class="wpie-address-picker"><label for="wpie-event-address"><?php echo esc_html($label); ?><?php echo $required?' *':''; ?></label>
+            <div class="wpie-address-control"><input id="wpie-event-address" name="<?php echo esc_attr($name); ?>" type="text" maxlength="255" <?php echo $required?'required':''; ?> autocomplete="street-address" value="">
+            <button type="button" class="wpie-map-open" aria-label="Selecionar endereço no mapa" title="Selecionar endereço no mapa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg><span>Mapa</span></button></div>
+            <dialog class="wpie-map-dialog" aria-labelledby="wpie-map-title"><div class="wpie-map-dialog-inner"><h3 id="wpie-map-title">Selecione o endereço no mapa</h3><p class="wpie-map-instructions">Clique no ponto exato. O endereço será identificado automaticamente e colocado no campo Endereço.</p><div class="wpie-map-canvas" role="application" aria-label="Mapa interativo para selecionar endereço"></div><div class="wpie-map-dialog-actions"><div class="wpie-map-status" role="status">Clique no mapa para selecionar o endereço.</div><button type="button" class="button wpie-map-close">Fechar mapa</button></div></div></dialog></div>
         <?php else: ?><label><?php echo esc_html($label); ?><?php echo $required?' *':''; ?>
         <?php if($type==='textarea'): ?><textarea name="<?php echo esc_attr($name); ?>" rows="5" <?php echo $required?'required':''; ?>></textarea>
-        <?php elseif($type==='select'): ?><select name="<?php echo esc_attr($name); ?>" <?php echo $required?'required':''; ?>><option value="">Selecione</option><?php foreach($options as $option){$option=trim($option);if($option!=='')echo '<option value="'.esc_attr($option).'">'.esc_html($option).'</option>';} ?></select>
+        <?php elseif($type==='select'): ?><select name="<?php echo esc_attr($name); ?>" <?php echo $required?'required':''; ?>><option value="">Selecione</option><?php foreach($options as $option){$option=trim($option);if($option!=='')echo '<option value="'.esc_attr($option).'">'.esc_html($option).'</option>'; } ?></select>
         <?php else: ?><input name="<?php echo esc_attr($name); ?>" type="<?php echo esc_attr($type); ?>" <?php echo $type==='file'?'accept="image/jpeg,image/png,image/webp"':''; ?> <?php echo $required?'required':''; ?> <?php echo in_array($type,['text','email','tel','url'],true)?'maxlength="255"':''; ?>><?php endif; ?></label><?php endif; ?></p>
         <?php endforeach; ?><p><button type="submit"><?php esc_html_e('Enviar evento para cadastro','wp-ingresso-evento'); ?></button></p></form><?php return (string)ob_get_clean();
     }
