@@ -140,3 +140,12 @@ Shortcodes:
 - [Google Pay Web API](https://developers.google.com/pay/api/web/guides/tutorial)
 - [Apple Pay on the Web — merchant validation](https://developer.apple.com/documentation/applepayontheweb/providing-merchant-validation)
 - [Samsung Pay Web Checkout](https://developer.samsung.com/pay/merchant/web-checkout-sdk/overview.html)
+
+
+## OpenPix / Woovi — Pix imediato
+
+O plugin inclui um adaptador de cobrança Pix OpenPix/Woovi no backend. O organizador cadastra o App ID/API Key e o segredo de autorização do webhook em **Meus dados → Recebimentos**; ambos são criptografados no servidor. O administrador precisa habilitar o provedor e marcar credenciamento comercial e homologação técnica concluídos em **Eventos → Gateways e recebimentos**. O site deve operar em HTTPS.
+
+O checkout cria uma cobrança Pix com `correlationID` vinculado ao pedido, valor em centavos e expiração. O plugin registra o webhook `OPENPIX:CHARGE_COMPLETED`, autentica a notificação pelo cabeçalho `Authorization` e consulta a cobrança na API oficial antes de confirmar o pedido. A consulta valida `correlationID`, status `COMPLETED` e valor exato. Notificações repetidas são idempotentes pelo fluxo central de emissão de ingressos. Os recursos são liquidados na conta OpenPix/Woovi do organizador; este adaptador não executa split da taxa da plataforma.
+
+Ambiente sandbox e produção são selecionados pelo administrador. A integração ainda requer homologação com credenciais reais do provedor antes de ser considerada operacional em produção.
