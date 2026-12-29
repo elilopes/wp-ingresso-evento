@@ -223,7 +223,11 @@ final class WPIE_Gateway_Admin {
                 echo '<p><label>Senha do certificado (se houver)<br><input class="regular-text" type="password" autocomplete="new-password" name="certificate_password" value="" placeholder="' . esc_attr(!empty($p['certificate_password']) ? 'Senha salva — deixe vazio para manter' : '') . '"></label></p>';
                 echo '<p class="description">O plugin registra automaticamente as URLs de retorno e webhook via PUT /v1/config (escopo gn.opb.config.write) antes da primeira iniciação. O webhook usa HMAC conforme a documentação Efí.</p>';
             } else {
-                echo '<p><label>URL base da API fornecida pelo parceiro (opcional)<br><input class="regular-text" type="url" name="api_base_url" value="' . esc_attr($p['api_base_url'] ?? '') . '" placeholder="https://..."></label></p>';
+                if ($key === 'iniciador') {
+                    echo '<p class="description">A URL base não deve ser preenchida por inferência. Será cadastrada somente após o Iniciador entregar a especificação B2B oficial e confirmar os ambientes. Nenhum endpoint público genérico do Open Finance será tratado como endpoint privado do parceiro.</p>';
+                } else {
+                    echo '<p><label>URL base da API fornecida pelo parceiro (opcional)<br><input class="regular-text" type="url" name="api_base_url" value="' . esc_attr($p['api_base_url'] ?? '') . '" placeholder="https://..."></label></p>';
+                }
                 echo '<p><label>Client ID / identificador OAuth<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($p['client_id']) ? 'Credencial salva — deixe vazio para manter' : 'Informado pelo parceiro') . '"></label></p>';
                 echo '<p><label>Client Secret / segredo OAuth<br><input class="regular-text" type="password" autocomplete="new-password" name="client_secret" value="" placeholder="' . esc_attr(!empty($p['client_secret']) ? 'Credencial salva — deixe vazio para manter' : 'Informado pelo parceiro') . '"></label></p>';
             }
@@ -232,14 +236,36 @@ final class WPIE_Gateway_Admin {
             }
             echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($p['contracted']), true, false) . '> Contrato comercial / onboarding aprovado</label></p>';
             if ($key === 'klavi') { echo '<p><label><input type="checkbox" name="sub_initiation_authorized" value="1" ' . checked(!empty($p['sub_initiation_authorized']), true, false) . '> Autorização formal da Klavi para intermediação/subiniciação ou white-label neste marketplace, com escopo e recebedores documentados</label></p><p class="description">Exige autorização escrita emitida pela Klavi para o modelo multi-organizador do WP Ingresso Eventos. O registro não representa homologação técnica nem habilita checkout: o adaptador ainda não foi implementado.</p>'; }
-            if ($key === 'iniciador') { echo '<p><label><input type="checkbox" name="white_label_authorized" value="1" ' . checked(!empty($p['white_label_authorized']), true, false) . '> Contrato e autorização white-label para marketplace multi-organizador confirmados pelo Iniciador</label></p>'; }
+            if ($key === 'iniciador') {
+                echo '<p><label><input type="checkbox" name="white_label_authorized" value="1" ' . checked(!empty($p['white_label_authorized']), true, false) . '> Contrato e autorização white-label para marketplace multi-organizador confirmados pelo Iniciador</label></p>';
+                $iniciador_requirements = [
+                    'b2b_spec_received' => 'Especificação API/SDK B2B oficial recebida (OpenAPI/Postman e versão)',
+                    'license_model_confirmed' => 'Modelo de licença confirmado (licença Iniciador ou licença própria)',
+                    'sandbox_access_confirmed' => 'Sandbox, credenciais e procedimento de homologação recebidos',
+                    'consent_flow_confirmed' => 'Jornada de consentimento, autorização e retorno do pagador documentada',
+                    'recipient_model_confirmed' => 'Cadastro/KYC e identificação de cada organizador recebedor documentados',
+                    'settlement_split_confirmed' => 'Liquidação, split, tarifas, devoluções e responsabilidade financeira confirmados',
+                    'webhook_contract_confirmed' => 'Callbacks/webhooks, assinatura, consulta e estados finais documentados',
+                ];
+                echo '<fieldset style="border:1px solid #c3c4c7;padding:10px 14px;margin:14px 0"><legend><strong>Checklist de entrada B2B — Iniciador</strong></legend>';
+                echo '<p class="description">Marque somente após receber evidência documental do parceiro. Estes registros não habilitam checkout nem substituem a revisão técnica.</p>';
+                foreach ($iniciador_requirements as $field => $label) {
+                    echo '<p><label><input type="checkbox" name="' . esc_attr($field) . '" value="1" ' . checked(!empty($p[$field]), true, false) . '> ' . esc_html($label) . '</label></p>';
+                }
+                echo '</fieldset>';
+            }
             if ($key === 'trio') { echo '<p><label><input type="checkbox" name="distribution_channel_approved" value="1" ' . checked(!empty($p['distribution_channel_approved']), true, false) . '> Contrato e autorização da Trio para split multi-organizador aprovados</label></p><p class="description">Não marque sem autorização comercial expressa para este marketplace.</p>'; }
             echo '<p><label><input type="checkbox" name="technical_reviewed" value="1" ' . checked(!empty($p['technical_reviewed']), true, false) . '> Credenciais e documentação recebidas e revisadas</label></p>';
             echo '<p><label><input type="checkbox" name="configuration_enabled" value="1" ' . checked(!empty($p['configuration_enabled']), true, false) . '> Permitir uso deste parceiro no checkout após cumprir todos os requisitos</label></p>';
             $adapter_ready = ($key === 'efi_bank' && class_exists('WPIE_Efi_Open_Finance')) || ($key === 'trio' && class_exists('WPIE_Trio'));
             echo '<p><strong>Estado da integração:</strong> ' . ($adapter_ready ? '<span style="color:#996800">Adaptador implementado; aguardando credenciais válidas, contrato, configuração e homologação real.</span>' : '<span style="color:#996800">Configuração administrativa disponível; adaptador de checkout ainda não implementado/homologado.</span>') . '</p>';
             if ($key === 'klavi') { echo '<p><strong>Requisito específico Klavi:</strong> ' . esc_html(!empty($p['sub_initiation_authorized']) ? 'Autorização formal registrada no painel; ainda depende de validação documental e de adaptador/homologação.' : 'Bloqueio contratual: autorização formal para subiniciação/white-label ainda não registrada.') . '</p>'; }
-            if ($key === 'iniciador') { echo '<p><strong>Requisito específico Iniciador:</strong> ' . esc_html(!empty($p['white_label_authorized']) ? 'Autorização white-label registrada; falta validar documentação de API, implementação e homologação.' : 'Aguardando contrato e autorização white-label para marketplace.') . '</p>'; }
+            if ($key === 'iniciador') {
+                $required_flags = ['white_label_authorized','b2b_spec_received','license_model_confirmed','sandbox_access_confirmed','consent_flow_confirmed','recipient_model_confirmed','settlement_split_confirmed','webhook_contract_confirmed'];
+                $completed_flags = count(array_filter($required_flags, static function($field) use ($p) { return !empty($p[$field]); }));
+                echo '<p><strong>Checklist B2B Iniciador:</strong> ' . esc_html($completed_flags . '/' . count($required_flags) . ' requisitos registrados.') . '</p>';
+                echo '<p><strong>Bloqueio de checkout:</strong> API B2B privada não fornecida publicamente; não existe adaptador Iniciador nesta versão. Mesmo com o checklist completo, o checkout permanece desabilitado até implementação, revisão de segurança e homologação ponta a ponta.</p>';
+            }
             if ($key === 'trio') { echo '<p><strong>Requisito específico Trio:</strong> ' . esc_html(!empty($p['distribution_channel_approved']) ? 'Autorização registrada; ainda exige credenciais, webhook, conta operacional e homologação.' : 'Checkout bloqueado até registrar contrato e autorização do split multi-organizador.') . '</p><p>Webhook: <code>' . esc_html(rest_url('wpie/v1/trio-webhook')) . '</code></p>'; }
             if ($key === 'efi_bank') { echo '<p>URL de retorno: <code>' . esc_html(rest_url('wpie/v1/efi-of-return')) . '</code><br>Webhook HMAC: <code>' . esc_html(rest_url('wpie/v1/efi-of-webhook')) . '</code></p>'; }
             submit_button('Salvar configuração ' . $partner['name']);
@@ -262,6 +288,13 @@ final class WPIE_Gateway_Admin {
             'contracted' => !empty($_POST['contracted']) ? 1 : 0,
             'sub_initiation_authorized' => ($partner === 'klavi' && !empty($_POST['sub_initiation_authorized'])) ? 1 : 0,
             'white_label_authorized' => ($partner === 'iniciador' && !empty($_POST['white_label_authorized'])) ? 1 : 0,
+            'b2b_spec_received' => ($partner === 'iniciador' && !empty($_POST['b2b_spec_received'])) ? 1 : 0,
+            'license_model_confirmed' => ($partner === 'iniciador' && !empty($_POST['license_model_confirmed'])) ? 1 : 0,
+            'sandbox_access_confirmed' => ($partner === 'iniciador' && !empty($_POST['sandbox_access_confirmed'])) ? 1 : 0,
+            'consent_flow_confirmed' => ($partner === 'iniciador' && !empty($_POST['consent_flow_confirmed'])) ? 1 : 0,
+            'recipient_model_confirmed' => ($partner === 'iniciador' && !empty($_POST['recipient_model_confirmed'])) ? 1 : 0,
+            'settlement_split_confirmed' => ($partner === 'iniciador' && !empty($_POST['settlement_split_confirmed'])) ? 1 : 0,
+            'webhook_contract_confirmed' => ($partner === 'iniciador' && !empty($_POST['webhook_contract_confirmed'])) ? 1 : 0,
             'distribution_channel_approved' => ($partner === 'trio' && !empty($_POST['distribution_channel_approved'])) ? 1 : 0,
             'technical_reviewed' => !empty($_POST['technical_reviewed']) ? 1 : 0,
             'configuration_enabled' => !empty($_POST['configuration_enabled']) ? 1 : 0,
