@@ -9,5 +9,6 @@ if (($settings->show_heading ?? 'yes') === 'yes' && $heading !== '') {
 if ($intro !== '') {
     echo '<p class="wpie-builder-form-intro">' . esc_html($intro) . '</p>';
 }
-echo do_shortcode('[wpie_cadastro_evento]');
+$shortcode = sprintf('[wpie_cadastro_evento heading="%s" intro="%s" show_heading="%s" show_form="%s" collapsible="%s" collapsed="%s"]', esc_attr($heading), esc_attr($intro), ($settings->show_heading ?? 'yes') === 'yes' ? 'yes' : 'no', ($settings->show_form ?? 'yes') === 'yes' ? 'yes' : 'no', ($settings->collapsible ?? 'no') === 'yes' ? 'yes' : 'no', ($settings->collapsed ?? 'no') === 'yes' ? 'yes' : 'no');
+echo do_shortcode($shortcode);
 echo '</div>';
