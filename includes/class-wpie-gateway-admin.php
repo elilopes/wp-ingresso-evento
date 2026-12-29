@@ -161,7 +161,7 @@ final class WPIE_Gateway_Admin {
         $partners = [
             'efi_bank' => [
                 'name' => 'Efí Bank',
-                'note' => 'A Efí publica API Open Finance para iniciação Pix, OAuth2 e mTLS. Na aplicação Efí, habilite os escopos gn.opb.participants.read, gn.opb.payment.pix.send, gn.opb.payment.pix.read e gn.opb.config.write para listar bancos, iniciar pagamentos, consultar liquidações e configurar retorno/webhook. Esta tela armazena as credenciais; o adaptador Open Finance específico ainda precisa ser implementado e homologado.',
+                'note' => 'A Efí publica API Open Finance para iniciação Pix, OAuth2 e mTLS. Na aplicação Efí, habilite os escopos gn.opb.participants.read, gn.opb.payment.pix.send, gn.opb.payment.pix.read e gn.opb.config.write para listar bancos, iniciar pagamentos, consultar liquidações e configurar retorno/webhook. O adaptador de iniciação está integrado ao checkout; a liberação depende de credenciais válidas e homologação ponta a ponta.',
                 'url' => 'https://dev.efipay.com.br/docs/api-open-finance/credenciais/',
                 'base' => 'https://openfinance-h.api.efipay.com.br',
             ],
