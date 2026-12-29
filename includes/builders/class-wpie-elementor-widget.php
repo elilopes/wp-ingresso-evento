@@ -1,6 +1,6 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
-final class WPIE_Elementor_Form_Widget extends \\Elementor\\Widget_Base {
+final class WPIE_Elementor_Form_Widget extends \Elementor\Widget_Base {
     public function get_name() { return 'wpie_event_submission_form'; }
     public function get_title() { return __('Cadastro de evento', 'wp-ingresso-evento'); }
     public function get_icon() { return 'eicon-form-horizontal'; }
@@ -9,9 +9,9 @@ final class WPIE_Elementor_Form_Widget extends \\Elementor\\Widget_Base {
 
     protected function register_controls() {
         $this->start_controls_section('wpie_content', ['label' => __('Formulário', 'wp-ingresso-evento')]);
-        $this->add_control('heading', ['label' => __('Título', 'wp-ingresso-evento'), 'type' => \\Elementor\\Controls_Manager::TEXT, 'default' => '']);
-        $this->add_control('intro', ['label' => __('Texto introdutório', 'wp-ingresso-evento'), 'type' => \\Elementor\\Controls_Manager::TEXTAREA, 'default' => '']);
-        $this->add_control('show_heading', ['label' => __('Exibir título', 'wp-ingresso-evento'), 'type' => \\Elementor\\Controls_Manager::SWITCHER, 'default' => 'yes']);
+        $this->add_control('heading', ['label' => __('Título', 'wp-ingresso-evento'), 'type' => \Elementor\Controls_Manager::TEXT, 'default' => '']);
+        $this->add_control('intro', ['label' => __('Texto introdutório', 'wp-ingresso-evento'), 'type' => \Elementor\Controls_Manager::TEXTAREA, 'default' => '']);
+        $this->add_control('show_heading', ['label' => __('Exibir título', 'wp-ingresso-evento'), 'type' => \Elementor\Controls_Manager::SWITCHER, 'default' => 'yes']);
         $this->end_controls_section();
     }
 
