@@ -223,14 +223,15 @@ final class WPIE_Gateway_Admin {
             if ($key === 'celcoin_itp') { $fields = ['itp_cpf_cnpj'=>'CPF/CNPJ do recebedor', 'itp_name'=>'Nome do titular da conta', 'itp_pix_key'=>'Chave Pix do recebedor', 'itp_account_type'=>'Tipo de conta (CACC/SVGS/TRAN)', 'itp_ispb'=>'ISPB (8 dígitos)', 'itp_issuer'=>'Agência', 'itp_account_number'=>'Número da conta com dígito']; }
             foreach ($fields as $field => $label) {
                 $field_value = (string)($profile[$field] ?? '');
-                $is_secret = in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_certificate','efi_certificate_password'], true);
+                $is_secret = in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password'], true);
                 if (($key === 'celcoin_itp' && strpos($field, 'itp_') === 0) || $is_secret || in_array($field, ['picpay_client_id','infinitepay_handle'], true)) {
                     if ($field_value !== '') { $field_value = WPIE_Celcoin_ITP::decrypt($field_value); }
                 }
                 $input_type = $is_secret || in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_api_key','stone_secret_key'], true) ? 'password' : 'text';
                 $placeholder = $is_secret && !empty($profile[$field]) ? 'Credencial salva — deixe vazio para manter' : '';
                 $display_value = $is_secret ? '' : $field_value;
-                $html .= '<p><label>' . esc_html($label) . '<br>' . ($field === 'efi_certificate' ? '<textarea class="large-text code" rows="6" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" placeholder="' . esc_attr($placeholder ?: 'Cole o conteúdo PEM; nunca envie o arquivo por e-mail ou chat.') . '"></textarea>' : '<input class="regular-text" type="' . esc_attr($input_type) . '" autocomplete="new-password" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="' . esc_attr($display_value) . '" placeholder="' . esc_attr($placeholder) . '"></label></p>');
+                $control = $field === 'efi_certificate' ? '<textarea class="large-text code" rows="6" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" placeholder="' . esc_attr($placeholder ?: 'Cole o conteúdo PEM; nunca envie o arquivo por e-mail ou chat.') . '"></textarea>' : '<input class="regular-text" type="' . esc_attr($input_type) . '" autocomplete="new-password" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="' . esc_attr($display_value) . '" placeholder="' . esc_attr($placeholder) . '">';
+                $html .= '<p><label>' . esc_html($label) . '<br>' . $control . '</label></p>';
             }
             $html .= '</fieldset>';
         }
@@ -350,7 +351,7 @@ final class WPIE_Gateway_Admin {
                     'itp_issuer' => WPIE_Celcoin_ITP::encrypt(preg_replace('/\\D+/', '', (string)($row['itp_issuer'] ?? ''))),
                     'itp_account_number' => WPIE_Celcoin_ITP::encrypt(sanitize_text_field($row['itp_account_number'] ?? '')),
                 ];
-                foreach (['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_certificate','efi_certificate_password'] as $secret_field) {
+                foreach (['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password'] as $secret_field) {
                     $raw_value = (string)($row[$secret_field] ?? '');
                     $raw_secret = trim($secret_field === 'efi_certificate' ? sanitize_textarea_field($raw_value) : sanitize_text_field($raw_value));
                     $clean[$key][$secret_field] = $raw_secret !== ''
