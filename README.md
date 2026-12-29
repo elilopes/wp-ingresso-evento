@@ -192,7 +192,19 @@ Em **Eventos → Gateways e recebimentos → Open Finance — iniciação de pag
 - **Iniciador:** declara infraestrutura ITP e APIs de iniciação: [produto de iniciação](https://iniciador.com.br/infraestrutura/iniciadora-de-pagamentos).
 - **WePayOut e Trio:** constam entre as instituições habilitadas como ITP; a documentação/API comercial e o processo de onboarding precisam ser fornecidos e confirmados por cada parceiro: [referência de mercado](https://finsidersbrasil.com.br/economia-open/klavi-trio-e-wepayout-recebem-sinal-verde-para-operar-como-itp-no-open-finance/).
 
-**Estado atual dos adaptadores:** Efí Bank possui o primeiro adaptador Open Finance integrado ao checkout, descrito abaixo. Celcoin mantém seu fluxo ITP existente. Klavi, Iniciador, WePayOut e Trio continuam apenas com cadastro administrativo; não aparecem como opções operacionais de checkout até que os respectivos adaptadores sejam implementados com documentação oficial, autorização comercial aplicável e homologados. A configuração Efí Pix imediata é independente da Efí Open Finance.
+**Estado atual dos adaptadores:** Efí Bank possui o primeiro adaptador Open Finance integrado ao checkout, descrito abaixo. Celcoin mantém seu fluxo ITP existente. Klavi, Iniciador, WePayOut e Trio permanecem fora do checkout até que cada fluxo tenha autorização comercial, documentação técnica suficiente, adaptador próprio e homologação ponta a ponta. Trio e Iniciador já têm documentação pública de produto/infraestrutura, mas ainda existem requisitos específicos de contratação e integração multi-organizador registrados nas respectivas seções. A configuração Efí Pix imediata é independente da Efí Open Finance.
+
+### Iniciador — licenciamento e API B2B
+
+O Iniciador divulga publicamente uma infraestrutura ITP gerenciada, operação sob sua licença, migração posterior para licença própria e interfaces white-label. A página pública não disponibiliza a especificação de endpoints da API para implementação direta. Referências: [infraestrutura ITP](https://iniciador.com.br/infraestrutura/iniciadora-de-pagamentos) e [termos oficiais](https://iniciador.com.br/legal).
+
+Para o marketplace, antes do adaptador, exigir contrato e autorização white-label para o modelo multi-organizador; especificação API/SDK; sandbox e credenciais; jornada de consentimento; criação e consulta de iniciações; callback/webhook com estado final verificável; identificação/onboarding dos recebedores; liquidação, split e responsabilidades de chargeback/devolução. O painel registra a autorização comercial, mas não libera checkout. **Não existe adaptador Iniciador nesta versão.**
+
+### Trio — API pública e validação do fluxo multi-organizador
+
+A Trio publica [API V2 e documentação](https://docs.trio.com.br/), [Checkout SDK](https://docs.trio.com.br/v2/trio-sdk/using-the-sdk), [PayIn](https://docs.trio.com.br/v2/trio-sdk/flows/payin), [onboarding de organizações](https://docs.trio.com.br/v2/guides/onboarding-guide), [webhooks HMAC](https://docs.trio.com.br/v2/webhooks/authentication) e [split de recebíveis](https://docs.trio.com.br/v2/guides/receivables/split-payments). O onboarding descreve um distribuidor que cria organizações clientes e opera em nome delas com `Trio-Target-Org-Id`, mediante canal de distribuição habilitado pela Trio.
+
+**Ponto técnico que impede codificar com segurança sem confirmação do parceiro:** o guia do Checkout SDK PayIn exige `receiver.virtual_account_id`, mas a documentação V2 declara que não há endpoints de virtual accounts e usa `bank_account_id` nas operações de recebimento; o onboarding V2 retorna contas bancárias. Precisamos da confirmação da Trio sobre qual fluxo de checkout é compatível com o onboarding V2 e como associar a conta recebedora correta a cada organizador. O painel agora registra a aprovação do canal de distribuição, mas isso não habilita checkout nem substitui a homologação. **Não existe adaptador Trio nesta versão.**
 
 ### Klavi — requisito contratual antes do adaptador
 

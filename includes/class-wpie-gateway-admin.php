@@ -173,7 +173,7 @@ final class WPIE_Gateway_Admin {
             ],
             'iniciador' => [
                 'name' => 'Iniciador',
-                'note' => 'O Iniciador declara licença ITP e infraestrutura de iniciação de pagamentos. A integração depende de onboarding, contrato e documentação técnica fornecida ao cliente.',
+                'note' => 'O Iniciador oferece infraestrutura ITP gerenciada e licenciamento sob sua licença, com possibilidade de white-label e migração posterior para licença própria. A página pública descreve o modelo comercial e capacidades, mas não publica os endpoints de integração. Antes do adaptador, exigir contrato para marketplace multi-organizador, autorização white-label, especificação API/SDK, sandbox, fluxo de consentimento e iniciação, callback/webhook com estado final, regras de recebedores/liquidação e política de split. Não há integração de checkout neste plugin.',
                 'url' => 'https://iniciador.com.br/infraestrutura/iniciadora-de-pagamentos',
                 'base' => '',
             ],
@@ -185,7 +185,7 @@ final class WPIE_Gateway_Admin {
             ],
             'trio' => [
                 'name' => 'Trio',
-                'note' => 'A Trio IP consta entre as ITPs habilitadas. A disponibilidade de API comercial, documentação, sandbox e credenciais deve ser confirmada diretamente com o parceiro.',
+                'note' => 'A Trio publica API REST V2, sandbox, webhooks HMAC, Checkout SDK PayIn e onboarding de organizações distribuidoras, além de recebíveis e split. Há uma divergência que precisa ser confirmada antes do adaptador: o guia do Checkout SDK PayIn exige receiver.virtual_account_id, enquanto a API V2 declara que não há endpoints de virtual accounts e o onboarding V2 retorna bank_account_id. Exigir da Trio confirmação escrita do fluxo SDK compatível com V2, habilitação do canal de distribuição, acesso por Trio-Target-Org-Id, mapeamento de conta recebedora por organizador, split/fee, sandbox e webhook. A API de pagamentos é documentada, mas o checkout deste plugin ainda não está integrado.',
                 'url' => 'https://finsidersbrasil.com.br/economia-open/klavi-trio-e-wepayout-recebem-sinal-verde-para-operar-como-itp-no-open-finance/',
                 'base' => '',
             ],
@@ -231,11 +231,15 @@ final class WPIE_Gateway_Admin {
             }
             echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($p['contracted']), true, false) . '> Contrato comercial / onboarding aprovado</label></p>';
             if ($key === 'klavi') { echo '<p><label><input type="checkbox" name="sub_initiation_authorized" value="1" ' . checked(!empty($p['sub_initiation_authorized']), true, false) . '> Autorização formal da Klavi para intermediação/subiniciação ou white-label neste marketplace, com escopo e recebedores documentados</label></p><p class="description">Exige autorização escrita emitida pela Klavi para o modelo multi-organizador do WP Ingresso Eventos. O registro não representa homologação técnica nem habilita checkout: o adaptador ainda não foi implementado.</p>'; }
+            if ($key === 'iniciador') { echo '<p><label><input type="checkbox" name="white_label_authorized" value="1" ' . checked(!empty($p['white_label_authorized']), true, false) . '> Contrato e autorização white-label para marketplace multi-organizador confirmados pelo Iniciador</label></p>'; }
+            if ($key === 'trio') { echo '<p><label><input type="checkbox" name="distribution_channel_approved" value="1" ' . checked(!empty($p['distribution_channel_approved']), true, false) . '> Canal de distribuição habilitado pela Trio e acesso às organizações recebedoras confirmado</label></p>'; }
             echo '<p><label><input type="checkbox" name="technical_reviewed" value="1" ' . checked(!empty($p['technical_reviewed']), true, false) . '> Credenciais e documentação recebidas e revisadas</label></p>';
             echo '<p><label><input type="checkbox" name="configuration_enabled" value="1" ' . checked(!empty($p['configuration_enabled']), true, false) . '> Permitir uso deste parceiro no checkout após cumprir todos os requisitos</label></p>';
             $adapter_ready = ($key === 'efi_bank' && class_exists('WPIE_Efi_Open_Finance'));
             echo '<p><strong>Estado da integração:</strong> ' . ($adapter_ready ? '<span style="color:#996800">Adaptador implementado; aguardando credenciais válidas, contrato, configuração e homologação real.</span>' : '<span style="color:#996800">Configuração administrativa disponível; adaptador de checkout ainda não implementado/homologado.</span>') . '</p>';
             if ($key === 'klavi') { echo '<p><strong>Requisito específico Klavi:</strong> ' . esc_html(!empty($p['sub_initiation_authorized']) ? 'Autorização formal registrada no painel; ainda depende de validação documental e de adaptador/homologação.' : 'Bloqueio contratual: autorização formal para subiniciação/white-label ainda não registrada.') . '</p>'; }
+            if ($key === 'iniciador') { echo '<p><strong>Requisito específico Iniciador:</strong> ' . esc_html(!empty($p['white_label_authorized']) ? 'Autorização white-label registrada; falta validar documentação de API, implementação e homologação.' : 'Aguardando contrato e autorização white-label para marketplace.') . '</p>'; }
+            if ($key === 'trio') { echo '<p><strong>Requisito específico Trio:</strong> ' . esc_html(!empty($p['distribution_channel_approved']) ? 'Canal de distribuição registrado; falta confirmar o fluxo SDK/V2, implementar e homologar.' : 'Aguardando habilitação formal do canal de distribuição e confirmação do fluxo SDK/V2.') . '</p>'; }
             if ($key === 'efi_bank') { echo '<p>URL de retorno: <code>' . esc_html(rest_url('wpie/v1/efi-of-return')) . '</code><br>Webhook HMAC: <code>' . esc_html(rest_url('wpie/v1/efi-of-webhook')) . '</code></p>'; }
             submit_button('Salvar configuração ' . $partner['name']);
             echo '</form></div></details>';
@@ -256,6 +260,8 @@ final class WPIE_Gateway_Admin {
             'api_base_url' => esc_url_raw(wp_unslash($_POST['api_base_url'] ?? '')),
             'contracted' => !empty($_POST['contracted']) ? 1 : 0,
             'sub_initiation_authorized' => ($partner === 'klavi' && !empty($_POST['sub_initiation_authorized'])) ? 1 : 0,
+            'white_label_authorized' => ($partner === 'iniciador' && !empty($_POST['white_label_authorized'])) ? 1 : 0,
+            'distribution_channel_approved' => ($partner === 'trio' && !empty($_POST['distribution_channel_approved'])) ? 1 : 0,
             'technical_reviewed' => !empty($_POST['technical_reviewed']) ? 1 : 0,
             'configuration_enabled' => !empty($_POST['configuration_enabled']) ? 1 : 0,
         ];
