@@ -32,6 +32,9 @@ final class WPIE_Editor_Integrations {
                 'heading' => ['type' => 'string', 'default' => ''],
                 'intro' => ['type' => 'string', 'default' => ''],
                 'showHeading' => ['type' => 'boolean', 'default' => true],
+                'showForm' => ['type' => 'boolean', 'default' => true],
+                'collapsible' => ['type' => 'boolean', 'default' => false],
+                'collapsed' => ['type' => 'boolean', 'default' => false],
             ],
             'render_callback' => [$this, 'render_builder_form'],
             'supports' => ['html' => false, 'align' => ['wide', 'full']],
@@ -39,19 +42,15 @@ final class WPIE_Editor_Integrations {
     }
 
     public function render_builder_form(array $attributes = []): string {
-        $heading = sanitize_text_field($attributes['heading'] ?? '');
-        $intro = sanitize_textarea_field($attributes['intro'] ?? '');
-        $show_heading = !array_key_exists('showHeading', $attributes) || !empty($attributes['showHeading']);
-        $html = '<div class="wpie-builder-form">';
-        if ($show_heading && $heading !== '') {
-            $html .= '<h2 class="wpie-builder-form-title">' . esc_html($heading) . '</h2>';
-        }
-        if ($intro !== '') {
-            $html .= '<p class="wpie-builder-form-intro">' . esc_html($intro) . '</p>';
-        }
-        $html .= do_shortcode('[wpie_cadastro_evento]');
-        $html .= '</div>';
-        return $html;
+        $shortcode = sprintf('[wpie_cadastro_evento heading="%s" intro="%s" show_heading="%s" show_form="%s" collapsible="%s" collapsed="%s"]',
+            esc_attr(sanitize_text_field($attributes['heading'] ?? '')),
+            esc_attr(sanitize_textarea_field($attributes['intro'] ?? '')),
+            !array_key_exists('showHeading', $attributes) || !empty($attributes['showHeading']) ? 'yes' : 'no',
+            !array_key_exists('showForm', $attributes) || !empty($attributes['showForm']) ? 'yes' : 'no',
+            !empty($attributes['collapsible']) ? 'yes' : 'no',
+            !empty($attributes['collapsed']) ? 'yes' : 'no'
+        );
+        return do_shortcode($shortcode);
     }
 
     public function register_elementor_widget($widgets_manager): void {
@@ -74,6 +73,9 @@ final class WPIE_Editor_Integrations {
                                 'heading' => ['type' => 'text', 'label' => __('Título', 'wp-ingresso-evento'), 'default' => ''],
                                 'intro' => ['type' => 'textarea', 'label' => __('Texto introdutório', 'wp-ingresso-evento'), 'default' => ''],
                                 'show_heading' => ['type' => 'select', 'label' => __('Exibir título', 'wp-ingresso-evento'), 'default' => 'yes', 'options' => ['yes' => __('Sim', 'wp-ingresso-evento'), 'no' => __('Não', 'wp-ingresso-evento')]],
+                                'show_form' => ['type' => 'select', 'label' => __('Exibir formulário completo', 'wp-ingresso-evento'), 'default' => 'yes', 'options' => ['yes' => __('Sim', 'wp-ingresso-evento'), 'no' => __('Não', 'wp-ingresso-evento')]],
+                                'collapsible' => ['type' => 'select', 'label' => __('Permitir recolher/expandir', 'wp-ingresso-evento'), 'default' => 'no', 'options' => ['yes' => __('Sim', 'wp-ingresso-evento'), 'no' => __('Não', 'wp-ingresso-evento')]],
+                                'collapsed' => ['type' => 'select', 'label' => __('Iniciar recolhido', 'wp-ingresso-evento'), 'default' => 'no', 'options' => ['yes' => __('Sim', 'wp-ingresso-evento'), 'no' => __('Não', 'wp-ingresso-evento')]],
                             ],
                         ],
                     ],
