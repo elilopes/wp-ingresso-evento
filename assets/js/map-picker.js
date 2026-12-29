@@ -102,6 +102,10 @@
     async function searchAddress(query) {
       const currentRequest = ++requestNumber;
       setStatus('Consultando endereços…', true);
+      const wait = Math.max(0, 1100 - (Date.now() - lastLookupAt));
+      if (wait) await new Promise(function (resolve) { window.setTimeout(resolve, wait); });
+      if (currentRequest !== requestNumber) return;
+      lastLookupAt = Date.now();
       resultsNode.hidden = true;
       try {
         const url = new URL('https://nominatim.openstreetmap.org/search');
