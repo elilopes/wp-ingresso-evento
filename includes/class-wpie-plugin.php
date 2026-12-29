@@ -27,6 +27,7 @@ final class WPIE_Plugin {
         add_action('admin_menu', [$this, 'admin_menu']);
         add_action('admin_init', [$this, 'register_settings']);
         add_action('add_meta_boxes', [$this, 'add_submission_meta_box']);
+        add_action('save_post_wpie_event', [$this, 'save_event_layout']);
         add_action('wp_enqueue_scripts', [$this, 'register_assets']);
         add_action('admin_post_wpie_submit_event', [$this, 'handle_event_submission']);
         add_action('admin_post_nopriv_wpie_submit_event', [$this, 'handle_event_submission']);
@@ -109,8 +110,84 @@ final class WPIE_Plugin {
     }
     public function register_settings(): void { register_setting('wpie_settings_group', 'wpie_settings', ['sanitize_callback' => [$this, 'sanitize_settings']]); }
     public function add_submission_meta_box(): void {
+        add_meta_box('wpie-event-layout', __('Disposição do espaço e das mesas', 'wp-ingresso-evento'), [$this, 'render_event_layout_meta_box'], 'wpie_event', 'normal', 'high');
         add_meta_box('wpie-submission-data', __('Dados enviados pelo organizador', 'wp-ingresso-evento'), [$this, 'render_submission_meta_box'], 'wpie_event', 'normal', 'default');
     }
+    public function render_event_layout_meta_box($post): void {
+        $layout = get_post_meta($post->ID, '_wpie_event_layout', true);
+        if (!is_array($layout)) $layout = ['mode'=>'grid','rows'=>8,'cols'=>12,'stage_width'=>3,'stage_height'=>1,'stage_position'=>'top','dance_enabled'=>1,'dance_width'=>4,'dance_height'=>2,'dance_position'=>'center','table_rows'=>3,'table_cols'=>4,'tables_around_dance'=>0,'cells'=>[]];
+        wp_nonce_field('wpie_save_event_layout', 'wpie_event_layout_nonce');
+        echo '<div class="wpie-layout-editor" id="wpie-layout-editor">';
+        echo '<p>Monte o mapa do salão. Escolha o modo de edição, ajuste os elementos e confira a prévia antes de atualizar o evento.</p>';
+        echo '<p><label><strong>Modo de configuração </strong><select id="wpie-layout-mode" name="wpie_event_layout[mode]"><option value="grid" '.selected($layout['mode'],'grid',false).'>Matriz interativa</option><option value="automatic" '.selected($layout['mode'],'automatic',false).'>Distribuição automática</option></select></label></p>';
+        echo '<div class="wpie-layout-toolbar"><strong>Ferramenta:</strong> <button type="button" data-tool="table" class="button">▦ Mesa</button> <button type="button" data-tool="stage" class="button">▰ Palco</button> <button type="button" data-tool="dance" class="button">◇ Dança</button> <button type="button" data-tool="erase" class="button">⌫ Apagar</button></div>';
+        echo '<div class="wpie-layout-fields">';
+        $fields = ['rows'=>['Linhas da matriz',1,30], 'cols'=>['Colunas da matriz',1,30], 'stage_width'=>['Largura do palco (blocos)',1,12], 'stage_height'=>['Profundidade do palco (blocos)',1,8], 'table_rows'=>['Filas de mesas',0,20], 'table_cols'=>['Colunas de mesas',0,20], 'dance_width'=>['Largura da pista de dança (blocos)',1,12], 'dance_height'=>['Profundidade da pista (blocos)',1,8]];
+        foreach ($fields as $key=>$meta) echo '<label>'.esc_html($meta[0]).'<input type="number" min="'.(int)$meta[1].'" max="'.(int)$meta[2].'" id="wpie-'.$key.'" name="wpie_event_layout['.$key.']" value="'.esc_attr($layout[$key]??0).'"></label>';
+        echo '<label>Localização do palco<select id="wpie-stage-position" name="wpie_event_layout[stage_position]"><option value="top" '.selected($layout['stage_position'],'top',false).'>Fundo / superior</option><option value="bottom" '.selected($layout['stage_position'],'bottom',false).'>Frente / inferior</option><option value="left" '.selected($layout['stage_position'],'left',false).'>Lateral esquerda</option><option value="right" '.selected($layout['stage_position'],'right',false).'>Lateral direita</option></select></label>';
+        echo '<label>Localização da pista<select id="wpie-dance-position" name="wpie_event_layout[dance_position]"><option value="center" '.selected($layout['dance_position'],'center',false).'>Centro</option><option value="front" '.selected($layout['dance_position'],'front',false).'>Frente</option><option value="back" '.selected($layout['dance_position'],'back',false).'>Fundo</option><option value="left" '.selected($layout['dance_position'],'left',false).'>Lateral esquerda</option><option value="right" '.selected($layout['dance_position'],'right',false).'>Lateral direita</option></select></label>';
+        echo '<label><input type="checkbox" id="wpie-dance-enabled" name="wpie_event_layout[dance_enabled]" value="1" '.checked(!empty($layout['dance_enabled']),true,false).'> Incluir área reservada para dança</label>';
+        echo '<label><input type="checkbox" id="wpie-tables-around" name="wpie_event_layout[tables_around_dance]" value="1" '.checked(!empty($layout['tables_around_dance']),true,false).'> Distribuir filas de mesas ao redor da pista de dança</label>';
+        echo '</div><p class="description">As mesas são posicionadas com espaçamento entre elas para preservar corredores de circulação. No modo matriz, clique nos blocos para posicionar ou apagar os elementos.</p>';
+        echo '<div class="wpie-layout-preview-wrap"><h3>Pré-visualização do salão</h3><div class="wpie-layout-legend"><span>▦ Mesa</span><span>▰ Palco</span><span>◇ Dança</span><span>· Espaço de circulação</span></div><div id="wpie-layout-preview" class="wpie-layout-preview" aria-label="Prévia da disposição do evento"></div></div>';
+        echo '<input type="hidden" id="wpie-layout-cells" name="wpie_event_layout[cells]" value="'.esc_attr(wp_json_encode($layout['cells']??[])).'">';
+        echo '</div>';
+        ?>
+        <style>
+        .wpie-layout-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:16px 0}.wpie-layout-fields label{display:flex;flex-direction:column;gap:5px}.wpie-layout-fields input[type=number],.wpie-layout-fields select{max-width:100%}.wpie-layout-toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:14px 0}.wpie-layout-toolbar button.is-active{background:#2271b1;color:#fff;border-color:#135e96}.wpie-layout-preview-wrap{margin-top:18px;padding:14px;background:#f6f7f7;border:1px solid #dcdcde;border-radius:6px}.wpie-layout-legend{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px;font-size:12px}.wpie-layout-preview{display:grid;gap:5px;max-width:100%;overflow:auto;padding:10px;background:#e8e5df;border-radius:5px}.wpie-layout-cell{min-width:30px;min-height:30px;border:1px dashed #b8b4ad;border-radius:4px;background:#fff;display:flex;align-items:center;justify-content:center;font-size:17px;cursor:pointer}.wpie-layout-cell[data-kind=table]{background:#dbeafe;border:1px solid #60a5fa;border-radius:50%;margin:3px}.wpie-layout-cell[data-kind=stage]{background:#334155;color:#fff;border:1px solid #1e293b}.wpie-layout-cell[data-kind=dance]{background:#fce7f3;border:1px solid #ec4899}.wpie-layout-cell.empty{background:rgba(255,255,255,.55)}.wpie-layout-editor[data-mode=automatic] .wpie-layout-toolbar{display:none}
+        </style>
+        <script>
+        (function(){
+          const root=document.getElementById('wpie-layout-editor');if(!root||root.dataset.ready)return;root.dataset.ready='1';
+          const $=id=>document.getElementById('wpie-'+id), preview=$('layout-preview'), mode=$('layout-mode'), cellsInput=$('layout-cells');
+          let cells={};try{cells=JSON.parse(cellsInput.value||'{}')||{}}catch(e){cells={}}
+          let tool='table';
+          const num=(id,fallback,min,max)=>Math.max(min,Math.min(max,parseInt($(id).value,10)||fallback));
+          const setTool=t=>{tool=t;root.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('is-active',b.dataset.tool===t));};
+          root.querySelectorAll('[data-tool]').forEach(b=>b.addEventListener('click',()=>setTool(b.dataset.tool)));setTool(tool);
+          const render=()=>{
+            const rows=num('rows',8,1,30),cols=num('cols',12,1,30),automatic=mode.value==='automatic';root.dataset.mode=mode.value;
+            if(automatic){cells={};const stageW=num('stage_width',3,1,12),stageH=num('stage_height',1,1,8),tr=num('table_rows',3,0,20),tc=num('table_cols',4,0,20),dance=$('dance-enabled').checked;
+              const stagePos=$('stage-position').value,dancePos=$('dance-position').value;
+              const put=(r,c,k)=>{if(r>=0&&r<rows&&c>=0&&c<cols)cells[r+','+c]=k};
+              const stageRow=stagePos==='bottom'?rows-stageH:Math.floor((rows-stageH)/2),stageCol=stagePos==='right'?cols-stageW:stagePos==='left'?0:Math.floor((cols-stageW)/2);
+              for(let r=stageRow;r<stageRow+stageH;r++)for(let c=stageCol;c<stageCol+stageW;c++)put(r,c,'stage');
+              if(dance){const dw=Math.min(num('dance_width',4,1,12),cols),dh=Math.min(num('dance_height',2,1,8),rows);let dr=Math.floor((rows-dh)/2),dc=Math.floor((cols-dw)/2);if(dancePos==='front')dr=rows-dh-1;if(dancePos==='back')dr=1;if(dancePos==='left')dc=1;if(dancePos==='right')dc=cols-dw-1;for(let r=dr;r<dr+dh;r++)for(let c=dc;c<dc+dw;c++)put(r,c,'dance');}
+              const around=$('tables-around').checked;
+              let placed=0;for(let r=0;r<rows&&placed<tr*tc;r++){for(let c=0;c<cols&&placed<tr*tc;c++){const key=r+','+c;if(cells[key])continue;if(around&&dance){const dr=Math.floor(rows/2),dc=Math.floor(cols/2);if(Math.abs(r-dr)<=2&&Math.abs(c-dc)<=3)continue;}if((r%2===0)&&(c%2===0)){put(r,c,'table');placed++;}}}
+            }
+            preview.style.gridTemplateColumns='repeat('+cols+',minmax(30px,1fr))';preview.innerHTML='';
+            for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){const key=r+','+c,kind=cells[key]||'',cell=document.createElement('button');cell.type='button';cell.className='wpie-layout-cell '+(!kind?'empty':'');cell.dataset.kind=kind;cell.textContent=kind==='table'?'▦':kind==='stage'?'PALCO':kind==='dance'?'DANÇA':'·';cell.title='Linha '+(r+1)+', coluna '+(c+1);cell.addEventListener('click',()=>{if(mode.value!=='grid')return;if(tool==='erase')delete cells[key];else cells[key]=tool;cellsInput.value=JSON.stringify(cells);render();});preview.appendChild(cell);}
+            cellsInput.value=JSON.stringify(cells);
+          };
+          root.querySelectorAll('input,select').forEach(el=>el.addEventListener('change',render));mode.addEventListener('change',render);render();
+        })();
+        </script>
+        <?php
+    }
+    public function save_event_layout(int $post_id): void {
+        if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) return;
+        if (!isset($_POST['wpie_event_layout_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['wpie_event_layout_nonce'])), 'wpie_save_event_layout')) return;
+        if (!current_user_can('edit_post', $post_id)) return;
+        $raw = isset($_POST['wpie_event_layout']) && is_array($_POST['wpie_event_layout']) ? wp_unslash($_POST['wpie_event_layout']) : [];
+        $mode = ($raw['mode'] ?? '') === 'automatic' ? 'automatic' : 'grid';
+        $cells = [];
+        if (!empty($raw['cells'])) {
+            $decoded = json_decode((string)$raw['cells'], true);
+            if (is_array($decoded)) foreach (array_slice($decoded,0,900) as $key=>$kind) {
+                if (preg_match('/^\d{1,2},\d{1,2}$/',(string)$key) && in_array($kind,['table','stage','dance'],true)) $cells[$key]=$kind;
+            }
+        }
+        $clean = ['mode'=>$mode,'rows'=>max(1,min(30,(int)($raw['rows']??8))),'cols'=>max(1,min(30,(int)($raw['cols']??12))),
+          'stage_width'=>max(1,min(12,(int)($raw['stage_width']??3))),'stage_height'=>max(1,min(8,(int)($raw['stage_height']??1))),
+          'stage_position'=>in_array($raw['stage_position']??'top',['top','bottom','left','right'],true)?$raw['stage_position']:'top',
+          'dance_enabled'=>!empty($raw['dance_enabled'])?1:0,'dance_width'=>max(1,min(12,(int)($raw['dance_width']??4))),'dance_height'=>max(1,min(8,(int)($raw['dance_height']??2))),
+          'dance_position'=>in_array($raw['dance_position']??'center',['center','front','back','left','right'],true)?$raw['dance_position']:'center',
+          'table_rows'=>max(0,min(20,(int)($raw['table_rows']??3))),'table_cols'=>max(0,min(20,(int)($raw['table_cols']??4))),
+          'tables_around_dance'=>!empty($raw['tables_around_dance'])?1:0,'cells'=>$cells];
+        update_post_meta($post_id,'_wpie_event_layout',$clean);
+    }
+
     public function render_submission_meta_box($post): void {
         $values = get_post_meta($post->ID, '_wpie_submission_data', true);
         $schema = get_post_meta($post->ID, '_wpie_submission_schema', true);
