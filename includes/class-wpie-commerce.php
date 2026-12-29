@@ -794,7 +794,7 @@ final class WPIE_Commerce {
             if (is_array($event_profiles) && is_array($event_profiles['trio'] ?? null)) { $receiver = array_merge($receiver, array_filter($event_profiles['trio'], static fn($value) => $value !== '' && $value !== null)); }
             foreach (['trio_pix_key','trio_pix_name','trio_pix_document'] as $field) { $receiver[$field] = WPIE_Celcoin_ITP::decrypt((string)($receiver[$field] ?? '')); }
             $charge = WPIE_Trio::create_charge($order_id, $receiver, $face_total, $face_total + $fee_total);
-            if (is_wp_error($charge)) { $this->release_inventory($event_id, $items); if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); } update_post_meta($order_id, '_wpie_order_status', 'failed'); wp_die(esc_html($charge->get_error_message()), 502); }
+            if (is_wp_error($charge)) { $this->release_inventory($event_id, $items, $order_id); if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); } update_post_meta($order_id, '_wpie_order_status', 'failed'); wp_die(esc_html($charge->get_error_message()), 502); }
             update_post_meta($order_id, '_wpie_trio_distribution_status', $fee_total > 0 ? 'organizer_split_platform_fee_retained' : 'organizer_split_no_platform_fee');
             wp_safe_redirect(add_query_arg('wpie_trio_order', $order_id, get_permalink($event_id))); exit;
         }
@@ -808,7 +808,7 @@ final class WPIE_Commerce {
             $buyer = wp_get_current_user();
             $charge = WPIE_WEPayments::create_payin($order_id, $merchant_id, $buyer->display_name ?: $buyer->user_login, $buyer->user_email, $buyer_document, $face_total + $fee_total);
             if (is_wp_error($charge)) {
-                $this->release_inventory($event_id, $items);
+                $this->release_inventory($event_id, $items, $order_id);
                 if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); }
                 update_post_meta($order_id, '_wpie_order_status', 'failed');
                 wp_die(esc_html($charge->get_error_message()), 502);
@@ -831,7 +831,7 @@ final class WPIE_Commerce {
             $participant_id = sanitize_text_field(wp_unslash($_POST['efi_of_participant'] ?? ''));
             $redirect_url = WPIE_Efi_Open_Finance::create_payment($order_id, $buyer_cpf, $participant_id, $receiver, $face_total + $fee_total);
             if (is_wp_error($redirect_url)) {
-                $this->release_inventory($event_id, $items);
+                $this->release_inventory($event_id, $items, $order_id);
                 if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); }
                 update_post_meta($order_id, '_wpie_order_status', 'failed');
                 wp_die(esc_html($redirect_url->get_error_message()), 502);
@@ -843,7 +843,7 @@ final class WPIE_Commerce {
         if ($payment_method === 'efi') {
             $efi_charge = WPIE_Efi_Pix::create_charge($order_id, (int)$event->post_author, $event_id, $face_total + $fee_total);
             if (is_wp_error($efi_charge)) {
-                $this->release_inventory($event_id, $items);
+                $this->release_inventory($event_id, $items, $order_id);
                 if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); }
                 update_post_meta($order_id, '_wpie_order_status', 'failed');
                 wp_die(esc_html($efi_charge->get_error_message()), 502);
@@ -855,7 +855,7 @@ final class WPIE_Commerce {
         if ($payment_method === 'openpix') {
             $charge = WPIE_OpenPix::create_charge($order_id, (int)$event->post_author, $event_id, $face_total + $fee_total);
             if (is_wp_error($charge)) {
-                $this->release_inventory($event_id, $items);
+                $this->release_inventory($event_id, $items, $order_id);
                 if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); }
                 update_post_meta($order_id, '_wpie_order_status', 'failed');
                 wp_die(esc_html($charge->get_error_message()), 502);
@@ -867,7 +867,7 @@ final class WPIE_Commerce {
         if (in_array($payment_method, ['picpay','infinitepay','stone','paypal'], true)) {
             $checkout = WPIE_Extra_Gateways::create($order_id, $payment_method, $event, $face_total + $fee_total);
             if (is_wp_error($checkout)) {
-                $this->release_inventory($event_id, $items);
+                $this->release_inventory($event_id, $items, $order_id);
                 if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); }
                 update_post_meta($order_id, '_wpie_order_status', 'failed');
                 wp_die(esc_html($checkout->get_error_message()), 502);
@@ -891,7 +891,7 @@ final class WPIE_Commerce {
         update_post_meta($order_id,'_wpie_payment_seller_id',$snapshot_seller_id);
         $preference = $this->create_mp_preference($order_id,$event,$items,$face_total,$fee_total,$organizer_token);
         if (is_wp_error($preference)) {
-            $this->release_inventory($event_id,$items);
+            $this->release_inventory($event_id,$items,$order_id);
             if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id,$discount_code_key,$discounted_quantity); }
             update_post_meta($order_id,'_wpie_order_status','failed');
             wp_die(esc_html($preference->get_error_message()), 502);
@@ -1586,7 +1586,7 @@ final class WPIE_Commerce {
         if ($claimed !== 1) { return; }
         $event_id = (int)get_post_meta($order_id, '_wpie_event_id', true);
         $items = (array)get_post_meta($order_id, '_wpie_items', true);
-        $this->release_inventory($event_id, $items);
+        $this->release_inventory($event_id, $items, $order_id);
         $discount_quantity = (int)get_post_meta($order_id, '_wpie_discount_quantity', true);
         $discount_key = (string)get_post_meta($order_id, '_wpie_discount_code_key', true);
         if ($discount_quantity > 0 && $discount_key !== '') { $this->release_discount_inventory($event_id, $discount_key, $discount_quantity); }
@@ -1928,7 +1928,7 @@ final class WPIE_Commerce {
         if ($claimed!==1) { return; }
         $event_id=(int)get_post_meta($order_id,'_wpie_event_id',true);
         $items=(array)get_post_meta($order_id,'_wpie_items',true);
-        $this->release_inventory($event_id,$items);
+        $this->release_inventory($event_id,$items,$order_id);
         $discount_quantity=(int)get_post_meta($order_id,'_wpie_discount_quantity',true);
         $discount_key=(string)get_post_meta($order_id,'_wpie_discount_code_key',true);
         if ($discount_quantity>0 && $discount_key!=='') { $this->release_discount_inventory($event_id,$discount_key,$discount_quantity); }
