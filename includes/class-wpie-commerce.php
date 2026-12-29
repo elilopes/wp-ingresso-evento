@@ -1769,7 +1769,7 @@ final class WPIE_Commerce {
             if (is_wp_error($payout)) return new WP_REST_Response(['ok'=>false],502);
             $payout_amount=(int)get_post_meta($payout_order,'_wpie_wepayments_payout_amount_cents',true);
             $payout_merchant=(int)get_post_meta($payout_order,'_wpie_wepayments_payout_merchant_id',true);
-            if ((string)($payout['invoice']??$payout['external_id']??'')!==$payout_invoice||(int)($payout['amount']??0)!==$payout_amount||(int)($payout['merchant_id']??0)!==$payout_merchant||(int)($payout['status']['id']??0)!==3) {
+            if (!WPIE_WEPayments::is_paid_payout($payout,absint($payout_payload['id']),$payout_invoice,$payout_amount,$payout_merchant)) {
                 update_post_meta($payout_order,'_wpie_wepayments_payout_status',sanitize_text_field((string)($payout['status']['name']??'processing')));
                 return new WP_REST_Response(['ok'=>true,'pending'=>true],200);
             }
@@ -1788,13 +1788,8 @@ final class WPIE_Commerce {
         $charge=WPIE_WEPayments::get_payin(absint($payload['id']));
         if (is_wp_error($charge)) { return new WP_REST_Response(['ok'=>false],502); }
         $expected=(int)get_post_meta($order_id,'_wpie_total_cents',true);
-        $actual=(int)($charge['amount']??0);
-        $paid=(int)($charge['paid_amount']??0);
-        $status=(int)($charge['status']['id']??0);
         $expected_merchant=(int)get_post_meta($order_id,'_wpie_wepayments_merchant_id',true);
-        $actual_merchant=(int)($charge['merchant']['id']??0);
-        $currency=is_array($charge['currency']??null)?(string)($charge['currency']['code']??''):(string)($charge['currency']??'');
-        if ((int)($charge['id']??0)!==absint($payload['id'])||(string)($charge['invoice']??'')!==$invoice||$actual!==$expected||$paid<$expected||$status!==4||$currency!=='BRL'||$expected_merchant<1||$actual_merchant!==$expected_merchant||(string)($charge['payment_method']??'')!=='pix') {
+        if (!WPIE_WEPayments::is_confirmed_payin($charge,absint($payload['id']),$invoice,$expected,$expected_merchant)) {
             return new WP_REST_Response(['ok'=>true,'pending'=>true],200);
         }
         $order_status=(string)get_post_meta($order_id,'_wpie_order_status',true);
