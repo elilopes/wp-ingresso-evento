@@ -150,7 +150,7 @@ final class WPIE_Plugin {
             if(automatic){cells={};const stageW=num('stage_width',3,1,12),stageH=num('stage_height',1,1,8),tr=num('table_rows',3,0,20),tc=num('table_cols',4,0,20),dance=$('dance-enabled').checked;
               const stagePos=$('stage-position').value,dancePos=$('dance-position').value;
               const put=(r,c,k)=>{if(r>=0&&r<rows&&c>=0&&c<cols)cells[r+','+c]=k};
-              const stageRow=stagePos==='bottom'?rows-stageH:Math.floor((rows-stageH)/2),stageCol=stagePos==='right'?cols-stageW:stagePos==='left'?0:Math.floor((cols-stageW)/2);
+              const stageRow=stagePos==='top'?0:stagePos==='bottom'?rows-stageH:Math.floor((rows-stageH)/2),stageCol=stagePos==='left'?0:stagePos==='right'?cols-stageW:Math.floor((cols-stageW)/2);
               for(let r=stageRow;r<stageRow+stageH;r++)for(let c=stageCol;c<stageCol+stageW;c++)put(r,c,'stage');
               if(dance){const dw=Math.min(num('dance_width',4,1,12),cols),dh=Math.min(num('dance_height',2,1,8),rows);let dr=Math.floor((rows-dh)/2),dc=Math.floor((cols-dw)/2);if(dancePos==='front')dr=rows-dh-1;if(dancePos==='back')dr=1;if(dancePos==='left')dc=1;if(dancePos==='right')dc=cols-dw-1;for(let r=dr;r<dr+dh;r++)for(let c=dc;c<dc+dw;c++)put(r,c,'dance');}
               const around=$('tables-around').checked;
