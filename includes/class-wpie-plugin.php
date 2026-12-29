@@ -320,7 +320,7 @@ final class WPIE_Plugin {
     public function ajax_venue_search(): void {
         check_ajax_referer('wpie_venue_directory', 'nonce');
         if (!$this->venue_request_allowed('search', 90)) wp_send_json_error(['message' => __('Muitas consultas. Tente novamente em alguns minutos.', 'wp-ingresso-evento')], 429);
-        $term = isset($_GET['term']) ? sanitize_text_field(wp_unslash($_GET['term'])) : '';
+        $term = isset($_REQUEST['term']) ? sanitize_text_field(wp_unslash($_REQUEST['term'])) : '';
         if (strlen($term) < 2) wp_send_json_success([]);
         $statuses = ['publish'];
         if (is_user_logged_in()) $statuses[] = 'pending';
