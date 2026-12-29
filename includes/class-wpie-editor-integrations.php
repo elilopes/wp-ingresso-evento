@@ -17,7 +17,7 @@ final class WPIE_Editor_Integrations {
         wp_register_script(
             'wpie-gutenberg-form',
             WPIE_URL . 'assets/js/gutenberg-form-block.js',
-            ['wp-blocks', 'wp-element', 'wp-components', 'wp-block-editor', 'wp-i18n'],
+            ['wp-blocks', 'wp-element', 'wp-components', 'wp-block-editor', 'wp-i18n', 'wp-server-side-render'],
             WPIE_VERSION,
             true
         );
