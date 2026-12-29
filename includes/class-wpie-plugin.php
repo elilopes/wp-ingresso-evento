@@ -182,13 +182,19 @@ final class WPIE_Plugin {
         <tr><th>Formulário personalizado</th><td><label><input type="checkbox" name="wpie_settings[form_enabled]" value="1" <?php checked(!isset($s['form_enabled']) || !empty($s['form_enabled'])); ?>> Exibir o formulário configurado abaixo</label></td></tr>
         <tr><th>Publicação dos eventos</th><td><select name="wpie_settings[submission_mode]"><option value="review" <?php selected($s['submission_mode']??'review', 'review'); ?>>Revisar antes de publicar</option><option value="publish" <?php selected($s['submission_mode']??'review', 'publish'); ?>>Publicar automaticamente</option></select></td></tr>
         </table><?php $this->render_form_builder($s['form_fields'] ?? $this->default_form_fields()); ?>
+        <hr><h2>Integração com editores visuais</h2><p>Configure os campos acima uma única vez e insira o formulário em Gutenberg, Elementor, Beaver Builder ou Divi usando o bloco, widget ou módulo próprio do plugin. No SeedProd, use o bloco Shortcode.</p><p><strong>Shortcode:</strong> <code>[wpie_cadastro_evento]</code></p><p>Também é possível configurar título e texto introdutório pelo shortcode: <code>[wpie_cadastro_evento heading="Divulgue seu evento" intro="Preencha os dados abaixo." show_heading="yes"]</code></p>
         <hr><h2>Taxa de serviço</h2><table class="form-table"><tr><th><?php esc_html_e('Taxa de serviço', 'wp-ingresso-evento'); ?></th><td><input type="number" min="0" max="100" step="0.01" name="wpie_settings[service_fee_value]" value="<?php echo esc_attr($s['service_fee_value'] ?? 0); ?>"> <select name="wpie_settings[service_fee_type]"><option value="percent" <?php selected(($s['service_fee_type'] ?? 'percent'), 'percent'); ?>>% sobre o ingresso</option><option value="fixed" <?php selected(($s['service_fee_type'] ?? 'percent'), 'fixed'); ?>>Valor fixo em reais</option></select></td></tr></table>
         <?php submit_button(); ?></form><p><?php esc_html_e('Shortcodes: [wpie_eventos], [wpie_cadastro_evento] e [wpie_area_usuario].', 'wp-ingresso-evento'); ?></p></div><?php
     }
-    public function render_submission_form(): string {
+    public function render_submission_form($atts = []): string {
+        $atts = shortcode_atts(['heading' => '', 'intro' => '', 'show_heading' => 'yes'], is_array($atts) ? $atts : [], 'wpie_cadastro_evento');
+        $heading = sanitize_text_field($atts['heading']);
+        $intro = sanitize_textarea_field($atts['intro']);
+        $show_heading = $atts['show_heading'] !== 'no';
         $s=get_option('wpie_settings',[]);
         if(empty($s['submission_enabled']) || (isset($s['form_enabled']) && empty($s['form_enabled']))) return current_user_can('manage_options')?'<p>O cadastro de eventos ou o formulário está desabilitado nas configurações do plugin.</p>':'';
         wp_enqueue_style('wpie-public');$fields=$this->get_form_fields();$has_address=false;foreach($fields as $configured_field){if(($configured_field['key']??'')==='address'&&($configured_field['type']??'')==='text'){$has_address=true;break;}}if($has_address){wp_enqueue_style('wpie-map-picker');wp_enqueue_script('wpie-map-picker');}ob_start(); ?>
+        <?php if ($heading !== '' || $intro !== ''): ?><div class="wpie-builder-form"><?php if ($show_heading && $heading !== ''): ?><h2 class="wpie-builder-form-title"><?php echo esc_html($heading); ?></h2><?php endif; ?><?php if ($intro !== ''): ?><p class="wpie-builder-form-intro"><?php echo esc_html($intro); ?></p><?php endif; ?><?php endif; ?>
         <form class="wpie-submission" method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
         <input type="hidden" name="action" value="wpie_submit_event"><?php wp_nonce_field('wpie_submit_event','wpie_nonce'); ?>
         <?php $section='';foreach($fields as $field):$key=$field['key'];$type=$field['type'];$label=$field['label'];$required=!empty($field['required']);if(($field['section']??'')!==$section){$section=(string)($field['section']??'');if($section!=='')echo '<h3>'.esc_html($section).'</h3>';}$name='wpie_fields['.$key.']';$options=preg_split('/\r?\n/',(string)($field['options']??'')); ?>
@@ -202,7 +208,7 @@ final class WPIE_Plugin {
         <?php if($type==='textarea'): ?><textarea name="<?php echo esc_attr($name); ?>" rows="5" <?php echo $required?'required':''; ?>></textarea>
         <?php elseif($type==='select'): ?><select name="<?php echo esc_attr($name); ?>" <?php echo $required?'required':''; ?>><option value="">Selecione</option><?php foreach($options as $option){$option=trim($option);if($option!=='')echo '<option value="'.esc_attr($option).'">'.esc_html($option).'</option>'; } ?></select>
         <?php else: ?><input name="<?php echo esc_attr($name); ?>" type="<?php echo esc_attr($type); ?>" <?php echo $type==='file'?'accept="image/jpeg,image/png,image/webp"':''; ?> <?php echo $required?'required':''; ?> <?php echo in_array($type,['text','email','tel','url'],true)?'maxlength="255"':''; ?>><?php endif; ?></label><?php endif; ?></p>
-        <?php endforeach; ?><p><button type="submit"><?php esc_html_e('Enviar evento para cadastro','wp-ingresso-evento'); ?></button></p></form><?php return (string)ob_get_clean();
+        <?php endforeach; ?><p><button type="submit"><?php esc_html_e('Enviar evento para cadastro','wp-ingresso-evento'); ?></button></p></form><?php if ($heading !== '' || $intro !== ''): ?></div><?php endif; ?><?php return (string)ob_get_clean();
     }
     public function handle_event_submission(): void {
         if(!isset($_POST['wpie_nonce'])||!wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['wpie_nonce'])),'wpie_submit_event'))wp_die(esc_html__('Solicitação inválida.','wp-ingresso-evento'),403);
