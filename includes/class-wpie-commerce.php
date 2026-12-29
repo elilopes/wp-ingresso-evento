@@ -247,6 +247,7 @@ final class WPIE_Commerce {
             echo '<fieldset class="wpie-payment-method"><legend>' . esc_html__('Forma de pagamento', 'wp-ingresso-evento') . '</legend>';
             $provider_method_available = false;
             if ($checkout_provider === 'efi' && WPIE_Efi_Pix::configured((int)get_post_field('post_author',$event_id), $event_id)) { $provider_method_available = true; echo '<label><input type="radio" name="payment_method" value="efi" checked> ' . esc_html__('Efí Bank — Pix com QR Code e Copia e Cola', 'wp-ingresso-evento') . '</label><p class="description">' . esc_html__('A confirmação é automática após consulta autenticada à Efí. A liquidação ocorre na conta Efí do organizador; este fluxo não executa split.', 'wp-ingresso-evento') . '</p>'; }
+            if ($checkout_provider === 'openpix' && WPIE_OpenPix::configured((int)get_post_field('post_author',$event_id), $event_id)) { $provider_method_available = true; echo '<label><input type="radio" name="payment_method" value="openpix" checked> ' . esc_html__('OpenPix / Woovi — Pix com QR Code e Copia e Cola', 'wp-ingresso-evento') . '</label><p class="description">' . esc_html__('Confirmação automática após webhook autenticado e consulta da cobrança na API OpenPix. O recebimento ocorre na conta do organizador; não há split automático neste fluxo.', 'wp-ingresso-evento') . '</p>'; }
             if ($checkout_provider === 'mercadopago') { $provider_method_available = true; echo '<label><input type="radio" name="payment_method" value="mercadopago" checked> ' . esc_html__('Pagamento online (Mercado Pago)', 'wp-ingresso-evento') . '</label>'; }
             if ($checkout_provider === 'mercadopago' && !empty($pix_profile['pix_key']) && !empty($pix_profile['pix_name']) && !empty($pix_profile['pix_city'])) {
                 echo '<br><label><input type="radio" name="payment_method" value="pix_manual"> ' . esc_html__('PIX direto ao organizador (confirmação manual)', 'wp-ingresso-evento') . '</label><p class="description">' . esc_html__('O PIX direto não exige credenciais API, mas o pagamento será conferido manualmente pelo organizador. A taxa de serviço da plataforma não é retida automaticamente neste método e deverá ser acertada separadamente.', 'wp-ingresso-evento') . '</p>';
@@ -306,6 +307,14 @@ final class WPIE_Commerce {
             if ($efi_qr) { echo '<img alt="' . esc_attr__('QR Code Pix Efí', 'wp-ingresso-evento') . '" src="' . esc_attr($efi_qr) . '" style="max-width:280px;height:auto">'; }
             echo '<textarea readonly rows="4" style="width:100%">' . esc_textarea($efi_payload) . '</textarea><p>' . esc_html__('O pagamento é recebido na conta Efí do organizador. A taxa da plataforma não é dividida automaticamente neste fluxo.', 'wp-ingresso-evento') . '</p></section>';
         }
+        $openpix_order_id = absint($_GET['wpie_openpix_order'] ?? 0);
+        if ($openpix_order_id && (int)get_post_meta($openpix_order_id,'_wpie_event_id',true)===$event_id && (int)get_post_field('post_author',$openpix_order_id)===get_current_user_id() && get_post_meta($openpix_order_id,'_wpie_payment_provider',true)==='openpix' && get_post_meta($openpix_order_id,'_wpie_order_status',true)==='pending') {
+            $payload = (string)get_post_meta($openpix_order_id,'_wpie_openpix_brcode',true);
+            $qr = $payload ? $this->qr_data_uri($payload) : '';
+            echo '<section class="wpie-manual-payment"><h2>' . esc_html__('Pague com Pix — OpenPix / Woovi', 'wp-ingresso-evento') . '</h2><p>' . esc_html__('Escaneie o QR Code ou copie o código Pix. A confirmação será automática após validação da cobrança diretamente na API OpenPix.', 'wp-ingresso-evento') . '</p>';
+            if ($qr) { echo '<img alt="' . esc_attr__('QR Code Pix OpenPix', 'wp-ingresso-evento') . '" src="' . esc_attr($qr) . '" style="max-width:280px;height:auto">'; }
+            echo '<textarea readonly rows="4" style="width:100%">' . esc_textarea($payload) . '</textarea><p>' . esc_html__('O recebimento ocorre na conta OpenPix/Woovi do organizador. A taxa da plataforma não é dividida automaticamente.', 'wp-ingresso-evento') . '</p></section>';
+        }
         $stone_order_id = absint($_GET['wpie_stone_order'] ?? 0);
         if ($stone_order_id && (int)get_post_meta($stone_order_id,'_wpie_event_id',true)===$event_id && (int)get_post_field('post_author',$stone_order_id)===get_current_user_id() && get_post_meta($stone_order_id,'_wpie_payment_provider',true)==='stone' && get_post_meta($stone_order_id,'_wpie_order_status',true)==='pending') {
             $stone_payload = (string)get_post_meta($stone_order_id,'_wpie_stone_qr_code',true);
@@ -341,13 +350,14 @@ final class WPIE_Commerce {
         $event = get_post($event_id);
         if (!$event || $event->post_type !== 'wpie_event' || $event->post_status !== 'publish') { wp_die(esc_html__('Evento indisponível.', 'wp-ingresso-evento'), 404); }
         $payment_method = sanitize_key(wp_unslash($_POST['payment_method'] ?? 'mercadopago'));
-        if (!in_array($payment_method, ['mercadopago','pix_manual','celcoin_itp','picpay','infinitepay','stone','paypal','efi'], true)) { $payment_method = 'mercadopago'; }
+        if (!in_array($payment_method, ['mercadopago','pix_manual','celcoin_itp','picpay','infinitepay','stone','paypal','efi','openpix'], true)) { $payment_method = 'mercadopago'; }
         $receiver_provider = (string)get_post_meta($event_id, '_wpie_receiver_provider', true);
         if ($receiver_provider === '' || $receiver_provider === 'inherit') { $receiver_provider = (string)get_user_meta((int)$event->post_author, '_wpie_receiver_provider', true); }
         if ($receiver_provider === '') { $receiver_provider = 'mercadopago'; }
         $expected_receiver_provider = $payment_method === 'pix_manual' ? 'mercadopago' : $payment_method;
         if ($receiver_provider !== $expected_receiver_provider) { wp_die(esc_html__('O método de pagamento selecionado não corresponde à conta recebedora configurada para este evento. Ajuste a conta em Recebimentos.', 'wp-ingresso-evento'), 409); }
         if ($payment_method === 'efi' && !WPIE_Efi_Pix::configured((int)$event->post_author, $event_id)) { wp_die(esc_html__('Efí Pix ainda não está configurada e aprovada para este organizador.', 'wp-ingresso-evento'), 409); }
+        if ($payment_method === 'openpix' && !WPIE_OpenPix::configured((int)$event->post_author, $event_id)) { wp_die(esc_html__('OpenPix/Woovi ainda não está configurada e aprovada para este organizador.', 'wp-ingresso-evento'), 409); }
         if ($payment_method === 'celcoin_itp' && (!class_exists('WPIE_Celcoin_ITP') || !WPIE_Celcoin_ITP::configured())) { wp_die(esc_html__('Open Finance via Celcoin ainda não está credenciado e habilitado pelo administrador.', 'wp-ingresso-evento'), 409); }
         $gateway_admin = get_option('wpie_gateway_admin', []);
         if ($payment_method === 'mercadopago' && is_array($gateway_admin) && !empty($gateway_admin['mercadopago']) &&
@@ -486,6 +496,18 @@ final class WPIE_Commerce {
             }
             update_post_meta($order_id, '_wpie_efi_distribution_status', $fee_total > 0 ? 'platform_fee_due_not_split' : 'no_platform_fee');
             wp_safe_redirect(add_query_arg('wpie_efi_order', $order_id, get_permalink($event_id)));
+            exit;
+        }
+        if ($payment_method === 'openpix') {
+            $charge = WPIE_OpenPix::create_charge($order_id, (int)$event->post_author, $event_id, $face_total + $fee_total);
+            if (is_wp_error($charge)) {
+                $this->release_inventory($event_id, $items);
+                if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); }
+                update_post_meta($order_id, '_wpie_order_status', 'failed');
+                wp_die(esc_html($charge->get_error_message()), 502);
+            }
+            update_post_meta($order_id, '_wpie_openpix_distribution_status', $fee_total > 0 ? 'platform_fee_due_not_split' : 'no_platform_fee');
+            wp_safe_redirect(add_query_arg('wpie_openpix_order', $order_id, get_permalink($event_id)));
             exit;
         }
         if (in_array($payment_method, ['picpay','infinitepay','stone','paypal'], true)) {
@@ -904,6 +926,7 @@ final class WPIE_Commerce {
         register_rest_route('wpie/v1','/paypal-return',['methods'=>'GET','callback'=>[$this,'paypal_return'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/paypal-webhook',['methods'=>'POST','callback'=>[$this,'paypal_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/efi-webhook',['methods'=>'POST','callback'=>[$this,'efi_webhook'],'permission_callback'=>'__return_true']);
+        register_rest_route('wpie/v1','/openpix-webhook',['methods'=>'POST','callback'=>[$this,'openpix_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/check-in',['methods'=>'POST','callback'=>[$this,'check_in'],'permission_callback'=>function(){return is_user_logged_in() && (current_user_can('manage_options') || current_user_can('edit_others_posts'));},'args'=>[
             'serial'=>['required'=>true,'type'=>'string'],'key'=>['required'=>true,'type'=>'string']
         ]]);
@@ -1049,6 +1072,38 @@ final class WPIE_Commerce {
             if (get_post_meta($order_id, '_wpie_order_status', true) === 'paid') { $processed++; }
         }
         return rest_ensure_response(['received'=>true,'processed'=>$processed]);
+    }
+
+    public function openpix_webhook(WP_REST_Request $request) {
+        $body = $request->get_json_params();
+        $charge = is_array($body['charge'] ?? null) ? $body['charge'] : [];
+        $correlation = sanitize_text_field((string)($charge['correlationID'] ?? ''));
+        if (($body['event'] ?? '') !== 'OPENPIX:CHARGE_COMPLETED' || $correlation === '') {
+            return new WP_Error('wpie_openpix_invalid_webhook', 'Notificação OpenPix inválida ou sem correlationID.', ['status'=>400]);
+        }
+        $orders = get_posts(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','numberposts'=>1,'fields'=>'ids','meta_key'=>'_wpie_openpix_correlation_id','meta_value'=>$correlation]);
+        if (!$orders) { return new WP_Error('wpie_openpix_order_missing', 'Pedido OpenPix não encontrado.', ['status'=>404]); }
+        $order_id = (int)$orders[0];
+        if (!WPIE_OpenPix::verify_webhook($request, $order_id)) {
+            return new WP_Error('wpie_openpix_webhook_auth', 'Autorização do webhook OpenPix inválida.', ['status'=>401]);
+        }
+        if (get_post_meta($order_id, '_wpie_order_status', true) === 'paid') {
+            $this->ensure_tickets_issued($order_id);
+            return rest_ensure_response(['received'=>true,'duplicate'=>true]);
+        }
+        if (!WPIE_OpenPix::verify_payment($order_id)) {
+            return new WP_Error('wpie_openpix_payment_unconfirmed', 'A API OpenPix ainda não confirma o pagamento ou o valor não corresponde ao pedido.', ['status'=>409]);
+        }
+        $status = (string)get_post_meta($order_id, '_wpie_order_status', true);
+        if ($status !== 'pending') {
+            update_post_meta($order_id, '_wpie_late_payment_id', 'openpix:' . $correlation);
+            update_post_meta($order_id, '_wpie_order_status', 'paid_after_expiry_review');
+            wp_mail(get_option('admin_email'), __('Pagamento OpenPix após expiração - WP Ingresso Eventos', 'wp-ingresso-evento'),
+                sprintf(__('O pedido %1$d recebeu Pix liquidado após a expiração. Nenhum ingresso foi emitido; verifique o pagamento e providencie reembolso ou solução manual.', 'wp-ingresso-evento'), $order_id));
+            return rest_ensure_response(['received'=>true,'late_payment'=>true]);
+        }
+        $this->mark_order_paid($order_id, 'openpix:' . $correlation);
+        return rest_ensure_response(['received'=>true,'paid'=>get_post_meta($order_id, '_wpie_order_status', true)==='paid']);
     }
 
     public function picpay_webhook(WP_REST_Request $request) {
