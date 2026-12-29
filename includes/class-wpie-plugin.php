@@ -34,6 +34,14 @@ final class WPIE_Plugin {
         add_action('wp_ajax_nopriv_wpie_venue_save', [$this, 'ajax_venue_save']);
         add_action('add_meta_boxes_wpie_venue', [$this, 'add_venue_meta_box']);
         add_action('save_post_wpie_venue', [$this, 'save_venue_meta'], 10, 2);
+        add_filter('manage_wpie_venue_posts_columns', function($columns) {
+            $columns['wpie_venue_address'] = __('Endereço', 'wp-ingresso-evento');
+            return $columns;
+        });
+        add_action('manage_wpie_venue_posts_custom_column', function($column, $post_id) {
+            if ($column === 'wpie_venue_address') echo esc_html(get_post_field('post_content', $post_id));
+        }, 10, 2);
+
         add_filter('the_content', [$this, 'append_event_details']);
     }
     public static function activate(): void { self::instance()->register_post_types(); WPIE_Commerce::activate(); flush_rewrite_rules(); }
@@ -258,7 +266,7 @@ final class WPIE_Plugin {
         check_ajax_referer('wpie_venue_directory', 'nonce');
         if (!$this->venue_request_allowed('search', 90)) wp_send_json_error(['message' => __('Muitas consultas. Tente novamente em alguns minutos.', 'wp-ingresso-evento')], 429);
         $term = isset($_GET['term']) ? sanitize_text_field(wp_unslash($_GET['term'])) : '';
-        if (mb_strlen($term) < 2) wp_send_json_success([]);
+        if (strlen($term) < 2) wp_send_json_success([]);
         $statuses = ['publish'];
         if (is_user_logged_in()) $statuses[] = 'pending';
         $query = new WP_Query(['post_type' => 'wpie_venue', 'post_status' => $statuses, 'posts_per_page' => 10, 's' => $term, 'orderby' => 'title', 'order' => 'ASC', 'no_found_rows' => true]);
@@ -274,10 +282,10 @@ final class WPIE_Plugin {
         if (!$this->venue_request_allowed('save', 10)) wp_send_json_error(['message' => __('Limite de cadastros atingido. Tente novamente mais tarde.', 'wp-ingresso-evento')], 429);
         $name = isset($_POST['name']) ? sanitize_text_field(wp_unslash($_POST['name'])) : '';
         $address = isset($_POST['address']) ? sanitize_text_field(wp_unslash($_POST['address'])) : '';
-        if (mb_strlen($name) < 2 || mb_strlen($address) < 5) wp_send_json_error(['message' => __('Informe o nome e o endereço completo do local.', 'wp-ingresso-evento')], 400);
+        if (strlen($name) < 2 || strlen($address) < 5) wp_send_json_error(['message' => __('Informe o nome e o endereço completo do local.', 'wp-ingresso-evento')], 400);
         $existing = get_posts(['post_type' => 'wpie_venue', 'post_status' => ['publish','pending'], 'title' => $name, 'posts_per_page' => 20]);
         foreach ($existing as $venue) {
-            if (mb_strtolower(trim($venue->post_content)) === mb_strtolower(trim($address))) wp_send_json_success(['message' => __('Este local já está cadastrado.', 'wp-ingresso-evento'), 'name' => get_the_title($venue), 'address' => $venue->post_content, 'existing' => true]);
+            if (strtolower(trim($venue->post_content)) === strtolower(trim($address))) wp_send_json_success(['message' => __('Este local já está cadastrado.', 'wp-ingresso-evento'), 'name' => get_the_title($venue), 'address' => $venue->post_content, 'existing' => true]);
         }
         $id = wp_insert_post(['post_type' => 'wpie_venue', 'post_status' => 'pending', 'post_title' => $name, 'post_content' => $address, 'post_author' => get_current_user_id()], true);
         if (is_wp_error($id)) wp_send_json_error(['message' => __('Não foi possível salvar o local.', 'wp-ingresso-evento')], 500);
