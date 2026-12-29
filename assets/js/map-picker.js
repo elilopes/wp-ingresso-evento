@@ -8,7 +8,7 @@
     const status = root.querySelector('.wpie-map-status');
     const addressInput = root.querySelector('input[name="wpie_fields[address]"]');
     if (!dialog || !mapNode || !openButton || !addressInput || !window.L) return;
-    let map = null, marker = null, requestNumber = 0;
+    let map = null, marker = null, requestNumber = 0, lastLookupAt = 0, lookupTimer = null, queuedPoint = null;
 
     function setStatus(message, busy) {
       status.textContent = message;
@@ -52,9 +52,19 @@
     function addMarker(latlng) {
       if (marker) marker.setLatLng(latlng);
       else marker = window.L.marker(latlng).addTo(map);
-      resolvePoint(latlng);
+      queuedPoint = latlng;
+      if (lookupTimer) window.clearTimeout(lookupTimer);
+      const wait = Math.max(0, 1100 - (Date.now() - lastLookupAt));
+      lookupTimer = window.setTimeout(function () {
+        if (!queuedPoint) return;
+        const point = queuedPoint;
+        queuedPoint = null;
+        lastLookupAt = Date.now();
+        resolvePoint(point);
+      }, wait);
     }
     function openMap() {
+      if (!window.L) { setStatus('O mapa não foi carregado. Atualize a página e tente novamente.', false); return; }
       if (typeof dialog.showModal === 'function') dialog.showModal();
       else dialog.setAttribute('open', '');
       setStatus('Clique no mapa para selecionar o endereço.', false);
