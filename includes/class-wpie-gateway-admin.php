@@ -28,6 +28,7 @@ final class WPIE_Gateway_Admin {
     public function __construct() {
         add_action('admin_menu', [$this, 'admin_menu'], 30);
         add_action('admin_post_wpie_save_gateway_admin', [$this, 'save_admin']);
+        add_action('admin_post_wpie_reconcile_wepayments_payout', [$this, 'reconcile_wepayments_payout']);
         add_action('admin_post_wpie_save_receivers', [$this, 'save_receivers']);
         add_action('admin_post_wpie_save_open_finance', [$this, 'save_open_finance']);
         add_action('admin_post_wpie_save_open_finance_partners', [$this, 'save_open_finance_partners']);
@@ -85,6 +86,9 @@ final class WPIE_Gateway_Admin {
         if (isset($_GET['wpie_gateway_saved'])) { echo '<div class="notice notice-success"><p>' . esc_html__('Configurações salvas.', 'wp-ingresso-evento') . '</p></div>'; }
         if (($_GET['wpie_wepayments_webhook'] ?? '') === 'success') { echo '<div class="notice notice-success"><p>' . esc_html__('Webhook WEpayments registrado e conferido pela consulta da API.', 'wp-ingresso-evento') . '</p></div>'; }
         elseif (($_GET['wpie_wepayments_webhook'] ?? '') === 'error') { echo '<div class="notice notice-error"><p>' . esc_html__('Não foi possível registrar/conferir o webhook WEpayments. Verifique HTTPS público, credenciais, segredo e eventos já registrados na conta.', 'wp-ingresso-evento') . '</p></div>'; }
+        if (($_GET['wpie_wepayments_reconcile'] ?? '') === 'paid') { echo '<div class="notice notice-success"><p>' . esc_html__('Payout consultado e confirmado como pago pela API WEpayments.', 'wp-ingresso-evento') . '</p></div>'; }
+        elseif (($_GET['wpie_wepayments_reconcile'] ?? '') === 'pending') { echo '<div class="notice notice-warning"><p>' . esc_html__('Transferência consultada. O provedor ainda não informa status final pago; o pedido permanece pendente de conciliação.', 'wp-ingresso-evento') . '</p></div>'; }
+        elseif (($_GET['wpie_wepayments_reconcile'] ?? '') === 'error') { echo '<div class="notice notice-error"><p>' . esc_html__('Não foi possível conciliar o Payout. Confira o pedido, o ID da transferência e os dados no painel WEpayments; nenhum novo repasse foi criado.', 'wp-ingresso-evento') . '</p></div>'; }
         echo '<p>' . esc_html__('Cadastre as credenciais comerciais e técnicas da plataforma. Segredos são armazenados criptografados no servidor e nunca são exibidos novamente.', 'wp-ingresso-evento') . '</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_gateway_admin">';
         wp_nonce_field('wpie_save_gateway_admin');
@@ -137,6 +141,13 @@ final class WPIE_Gateway_Admin {
         echo '<p>Efí Pix: cadastre a URL abaixo como webhook Pix na conta Efí. O servidor precisa validar mTLS do certificado cliente da Efí (SSL_CLIENT_VERIFY=SUCCESS) antes de encaminhar a requisição ao WordPress.</p>';
         echo '<p><strong>Webhook Efí:</strong> <code>' . esc_html(rest_url('wpie/v1/efi-webhook')) . '</code></p>';
         submit_button(__('Salvar configurações de gateways', 'wp-ingresso-evento'));
+        echo '</form><hr><h2>Conciliação manual de Payout WEpayments</h2>';
+        echo '<p>Use esta ferramenta quando a criação do repasse tiver resultado incerto. Consulte a invoice <code>WPIE-PAYOUT-{ID do pedido}</code> no painel/API WEpayments, obtenha o ID da transferência e informe-o abaixo. A rotina apenas consulta a transferência existente; nunca cria ou repete um Payout.</p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_reconcile_wepayments_payout">';
+        wp_nonce_field('wpie_reconcile_wepayments_payout');
+        echo '<p><label>ID do pedido<br><input type="number" min="1" step="1" name="order_id" required></label></p>';
+        echo '<p><label>ID da transferência WEpayments<br><input type="number" min="1" step="1" name="payout_id" required></label></p>';
+        submit_button('Consultar e conciliar Payout', 'secondary');
         echo '</form><hr><h2>' . esc_html__('Open Finance — iniciação de pagamentos', 'wp-ingresso-evento') . '</h2>';
         echo '<p>' . esc_html__('Parceiro implementado: Celcoin — Open Finance as a Service / Pagamento Instantâneo ITP com redirecionamento. O checkout só é liberado após credenciais, contrato, brandId, URL de retorno registrada e segredo de webhook.', 'wp-ingresso-evento') . '</p>';
         $of = get_option('wpie_open_finance', []); if (!is_array($of)) { $of = []; }
@@ -427,6 +438,16 @@ final class WPIE_Gateway_Admin {
         $redirect_args = ['wpie_gateway_saved' => '1'];
         if (!empty($_POST['register_wepayments_webhooks'])) { $redirect_args['wpie_wepayments_webhook'] = is_wp_error($webhook_result) ? 'error' : 'success'; }
         wp_safe_redirect(add_query_arg($redirect_args, admin_url('edit.php?post_type=wpie_event&page=wpie-gateways'))); exit;
+    }
+
+    public function reconcile_wepayments_payout(): void {
+        if (!current_user_can('manage_options') || !check_admin_referer('wpie_reconcile_wepayments_payout')) wp_die(esc_html__('Acesso não autorizado.', 'wp-ingresso-evento'), 403);
+        $order_id = absint(wp_unslash($_POST['order_id'] ?? 0));
+        $payout_id = absint(wp_unslash($_POST['payout_id'] ?? 0));
+        $result = WPIE_WEPayments::reconcile_payout($order_id, $payout_id);
+        $status = is_wp_error($result) ? 'error' : (($result['status'] ?? '') === 'paid' ? 'paid' : 'pending');
+        wp_safe_redirect(add_query_arg('wpie_wepayments_reconcile', $status, admin_url('edit.php?post_type=wpie_event&page=wpie-gateways')));
+        exit;
     }
 
     public function save_open_finance(): void {

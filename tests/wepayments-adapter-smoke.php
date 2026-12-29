@@ -15,7 +15,8 @@ function get_option($key, $default = false) { return $GLOBALS['wp_options'][$key
 function update_option($key, $value, $autoload = null) { $GLOBALS['wp_options'][$key] = $value; return true; }
 function get_post_meta($id, $key, $single = false) { return $GLOBALS['post_meta'][$id][$key] ?? ''; }
 function update_post_meta($id, $key, $value) { $GLOBALS['post_meta'][$id][$key] = $value; return true; }
-function get_post_type($id) { return in_array($id, [77, 78], true) ? 'wpie_order' : false; }
+function get_post_type($id) { return in_array($id, [77, 78, 79, 80], true) ? 'wpie_order' : false; }
+function current_time($type, $gmt = false) { return '2026-12-29 12:00:00'; }
 function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
 function wp_remote_request($url, $args = []) {
     $GLOBALS['http_calls'][] = ['url' => $url, 'args' => $args];
@@ -146,6 +147,25 @@ $lookup = WPIE_WEPayments::get_payout(901);
 check(is_array($lookup) && (int)$lookup['id'] === 901, 'Payout status lookup returns provider response');
 $last = end($GLOBALS['http_calls']);
 check(str_ends_with($last['url'], '/v2/payout/payments/901'), 'Payout lookup uses documented unique-payment endpoint');
+
+$GLOBALS['post_meta'][79] = ['_wpie_wepayments_payout_invoice'=>'WPIE-PAYOUT-79','_wpie_wepayments_payout_amount_cents'=>1250,'_wpie_wepayments_payout_merchant_id'=>12];
+$GLOBALS['http_responses'][] = response(['id'=>991,'invoice'=>'WPIE-PAYOUT-79','amount'=>1250,'merchant_id'=>12,'status'=>['id'=>3,'name'=>'Paid']]);
+$reconciled = WPIE_WEPayments::reconcile_payout(79, 991);
+check(is_array($reconciled) && $reconciled['status'] === 'paid', 'Manual Payout reconciliation confirms paid transfer by provider lookup');
+check(($GLOBALS['post_meta'][79]['_wpie_wepayments_payout_id'] ?? 0) === 991, 'Manual reconciliation stores verified provider transfer ID');
+check(($GLOBALS['post_meta'][79]['_wpie_wepayments_payout_status'] ?? '') === 'paid', 'Manual reconciliation persists final paid status');
+check(($GLOBALS['post_meta'][79]['_wpie_wepayments_payout_paid_at'] ?? '') !== '', 'Manual reconciliation records paid timestamp');
+
+$GLOBALS['post_meta'][80] = ['_wpie_wepayments_payout_invoice'=>'WPIE-PAYOUT-80','_wpie_wepayments_payout_amount_cents'=>1250,'_wpie_wepayments_payout_merchant_id'=>12];
+$GLOBALS['http_responses'][] = response(['id'=>992,'invoice'=>'WPIE-PAYOUT-80','amount'=>1250,'merchant_id'=>12,'status'=>['id'=>1,'name'=>'Processing']]);
+$pending_reconcile = WPIE_WEPayments::reconcile_payout(80, 992);
+check(is_array($pending_reconcile) && $pending_reconcile['status'] === 'pending', 'Manual reconciliation leaves non-final Payout pending');
+check(($GLOBALS['post_meta'][80]['_wpie_wepayments_payout_status'] ?? '') === 'Processing', 'Manual reconciliation records provider pending status');
+
+$GLOBALS['http_responses'][] = response(['id'=>993,'invoice'=>'WPIE-PAYOUT-80','amount'=>1250,'merchant_id'=>99,'status'=>['id'=>3,'name'=>'Paid']]);
+$mismatch = WPIE_WEPayments::reconcile_payout(80, 993);
+check($mismatch instanceof WP_Error && $mismatch->get_error_code() === 'wpie_wepayments_reconcile_mismatch', 'Manual reconciliation rejects mismatched merchant');
+check(($GLOBALS['post_meta'][80]['_wpie_wepayments_payout_id'] ?? 0) === 992, 'Mismatched transfer ID is not linked to the order');
 
 
 $GLOBALS['http_responses'][] = response(['message' => 'temporary provider failure'], 503);

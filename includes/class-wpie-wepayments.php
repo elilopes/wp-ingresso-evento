@@ -136,4 +136,30 @@ final class WPIE_WEPayments {
         if ($payout_id<1) return new WP_Error('wpie_wepayments_payout_id',__('ID de Payout inválido.','wp-ingresso-evento'));
         return self::request('GET','/v2/payout/payments/'.$payout_id);
     }
+
+    /** Query and reconcile an existing transfer; this method never creates a Payout. */
+    public static function reconcile_payout(int $order_id, int $payout_id) {
+        if ($order_id < 1 || get_post_type($order_id) !== 'wpie_order') return new WP_Error('wpie_wepayments_reconcile_order', __('Pedido inválido para conciliação.','wp-ingresso-evento'));
+        $invoice = (string)get_post_meta($order_id, '_wpie_wepayments_payout_invoice', true);
+        $amount_cents = (int)get_post_meta($order_id, '_wpie_wepayments_payout_amount_cents', true);
+        $merchant_id = (int)get_post_meta($order_id, '_wpie_wepayments_payout_merchant_id', true);
+        if ($invoice === '' || $amount_cents < 1 || $merchant_id < 2 || $merchant_id > 10000 || $payout_id < 1) return new WP_Error('wpie_wepayments_reconcile_data', __('O pedido não possui invoice, valor, merchant ou ID de Payout válido para conciliação.','wp-ingresso-evento'));
+        $existing_id = (int)get_post_meta($order_id, '_wpie_wepayments_payout_id', true);
+        if ($existing_id > 0 && $existing_id !== $payout_id) return new WP_Error('wpie_wepayments_reconcile_id_conflict', __('O ID informado diverge do ID de Payout já vinculado ao pedido.','wp-ingresso-evento'));
+        $payout = self::get_payout($payout_id);
+        if (is_wp_error($payout)) return $payout;
+        $provider_invoice = (string)($payout['invoice'] ?? $payout['external_id'] ?? '');
+        if ((int)($payout['id'] ?? 0) !== $payout_id || $provider_invoice !== $invoice || (int)($payout['amount'] ?? 0) !== $amount_cents || (int)($payout['merchant_id'] ?? 0) !== $merchant_id) {
+            return new WP_Error('wpie_wepayments_reconcile_mismatch', __('A consulta retornou uma transferência que não corresponde ao pedido, invoice, valor ou merchant. Nenhum estado foi alterado.','wp-ingresso-evento'));
+        }
+        update_post_meta($order_id, '_wpie_wepayments_payout_id', $payout_id);
+        if (self::is_paid_payout($payout, $payout_id, $invoice, $amount_cents, $merchant_id)) {
+            update_post_meta($order_id, '_wpie_wepayments_payout_status', 'paid');
+            if (!get_post_meta($order_id, '_wpie_wepayments_payout_paid_at', true)) update_post_meta($order_id, '_wpie_wepayments_payout_paid_at', current_time('mysql', true));
+            return ['status' => 'paid', 'payout' => $payout];
+        }
+        $status_name = sanitize_text_field((string)($payout['status']['name'] ?? 'pending_reconciliation'));
+        update_post_meta($order_id, '_wpie_wepayments_payout_status', $status_name !== '' ? $status_name : 'pending_reconciliation');
+        return ['status' => 'pending', 'provider_status' => $status_name, 'payout' => $payout];
+    }
 }
