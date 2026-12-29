@@ -399,22 +399,31 @@ final class WPIE_Commerce {
         }
         ob_start();
         echo '<section class="wpie-public-seating-map" aria-labelledby="wpie-public-map-title">';
-        echo '<style>.wpie-public-seating-map{margin:2rem 0;padding:1.25rem;border:1px solid #d1d5db;border-radius:12px;background:#fff}.wpie-public-map-description{color:#475569}.wpie-public-map-scroll{max-width:100%;overflow-x:auto;padding:12px;background:#f1f5f9;border-radius:8px}.wpie-public-map-grid{display:grid;gap:6px;min-width:max-content}.wpie-public-map-cell{display:flex;align-items:center;justify-content:center;min-width:34px;min-height:38px;padding:2px;border:1px solid #cbd5e1;border-radius:5px;background:#fff;font-size:10px}.wpie-public-map-cell.is-table{min-height:42px;border:2px solid #60a5fa;border-radius:50%;background:#dbeafe;color:#1e3a8a;font-weight:700}.wpie-public-map-cell.is-stage{background:#334155;border-color:#1e293b;color:#fff}.wpie-public-map-cell.is-dance{background:#fce7f3;border-color:#ec4899;color:#9d174d}.wpie-public-map-legend{display:flex;flex-wrap:wrap;gap:1rem;margin-top:12px}.wpie-public-map-legend span{display:inline-flex;align-items:center;gap:6px;font-size:.9rem}.wpie-public-map-legend i{display:inline-block;width:14px;height:14px;border:1px solid #94a3b8;border-radius:3px;background:#fff}.wpie-public-map-legend i.is-table{border:2px solid #60a5fa;border-radius:50%;background:#dbeafe}.wpie-public-map-legend i.is-stage{background:#334155}.wpie-public-map-legend i.is-dance{background:#fce7f3;border-color:#ec4899}</style>';
+        echo '<style>.wpie-public-seating-map{margin:2rem 0;padding:1.25rem;border:1px solid #d1d5db;border-radius:12px;background:#fff}.wpie-public-map-description{color:#475569}.wpie-public-map-scroll{max-width:100%;overflow-x:auto;padding:12px;background:#f1f5f9;border-radius:8px}.wpie-public-map-grid{display:grid;gap:6px;min-width:max-content}.wpie-public-map-cell{display:flex;align-items:center;justify-content:center;min-width:34px;min-height:38px;padding:2px;border:1px solid #cbd5e1;border-radius:5px;background:#fff;font-size:10px}.wpie-public-map-cell.is-table{min-height:42px;border:2px solid #60a5fa;border-radius:50%;background:#dbeafe;color:#1e3a8a;font-weight:700;cursor:pointer}.wpie-public-map-cell.is-table:hover{background:#bfdbfe}.wpie-public-map-cell.is-table[aria-pressed=true]{background:#1d4ed8;border-color:#1e40af;color:#fff;box-shadow:0 0 0 3px #bfdbfe}.wpie-public-map-cell.is-table:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}.wpie-public-map-cell.is-stage{background:#334155;border-color:#1e293b;color:#fff}.wpie-public-map-cell.is-dance{background:#fce7f3;border-color:#ec4899;color:#9d174d}.wpie-public-map-legend{display:flex;flex-wrap:wrap;gap:1rem;margin-top:12px}.wpie-public-map-legend span{display:inline-flex;align-items:center;gap:6px;font-size:.9rem}.wpie-public-map-legend i{display:inline-block;width:14px;height:14px;border:1px solid #94a3b8;border-radius:3px;background:#fff}.wpie-public-map-legend i.is-table{border:2px solid #60a5fa;border-radius:50%;background:#dbeafe}.wpie-public-map-legend i.is-stage{background:#334155}.wpie-public-map-legend i.is-dance{background:#fce7f3;border-color:#ec4899}</style>';
         echo '<h2 id="wpie-public-map-title">' . esc_html__('Mapa de mesas', 'wp-ingresso-evento') . '</h2>';
         if (!$table_cells) {
             echo '<p>' . esc_html__('A disposição do salão ainda não possui mesas configuradas. A organização deve configurar o mapa no painel do evento.', 'wp-ingresso-evento') . '</p>';
         } else {
             echo '<p class="wpie-public-map-description">' . esc_html__('Visualização ilustrativa da disposição do salão. A compra continua sendo feita pela quantidade do setor de mesas.', 'wp-ingresso-evento') . '</p>';
-            echo '<div class="wpie-public-map-scroll"><div class="wpie-public-map-grid" style="grid-template-columns:repeat(' . esc_attr($cols) . ',minmax(34px,1fr))">';
+            echo '<p class="wpie-public-map-description">' . esc_html__('Clique nas mesas para selecioná-las. A numeração identifica cada mesa no mapa.', 'wp-ingresso-evento') . '</p>';
+            echo '<div class="wpie-public-map-scroll"><div class="wpie-public-map-grid" style="grid-template-columns:repeat(' . esc_attr($cols) . ',minmax(40px,1fr))">';
+            $table_number = 0;
             for ($r = 0; $r < $rows; $r++) {
                 for ($col = 0; $col < $cols; $col++) {
                     $kind = $cells[$r . ',' . $col] ?? '';
                     $class = $kind === 'table' ? 'is-table' : ($kind === 'stage' ? 'is-stage' : ($kind === 'dance' ? 'is-dance' : 'is-empty'));
-                    $symbol = $kind === 'table' ? 'M' : ($kind === 'stage' ? esc_html__('PALCO', 'wp-ingresso-evento') : ($kind === 'dance' ? esc_html__('PISTA', 'wp-ingresso-evento') : ''));
-                    echo '<span class="wpie-public-map-cell ' . esc_attr($class) . '">' . esc_html($symbol) . '</span>';
+                    if ($kind === 'table') {
+                        $table_number++;
+                        echo '<button type="button" class="wpie-public-map-cell is-table" data-table-number="' . esc_attr($table_number) . '" aria-pressed="false" aria-label="' . esc_attr(sprintf(__('Selecionar mesa %d', 'wp-ingresso-evento'), $table_number)) . '">' . esc_html((string)$table_number) . '</button>';
+                    } else {
+                        $symbol = $kind === 'stage' ? esc_html__('PALCO', 'wp-ingresso-evento') : ($kind === 'dance' ? esc_html__('PISTA', 'wp-ingresso-evento') : '');
+                        echo '<span class="wpie-public-map-cell ' . esc_attr($class) . '">' . esc_html($symbol) . '</span>';
+                    }
                 }
             }
-            echo '</div></div><div class="wpie-public-map-legend"><span><i class="is-table"></i>' . esc_html__('Mesa', 'wp-ingresso-evento') . '</span><span><i class="is-stage"></i>' . esc_html__('Palco', 'wp-ingresso-evento') . '</span><span><i class="is-dance"></i>' . esc_html__('Pista', 'wp-ingresso-evento') . '</span></div>';
+            echo '</div></div><p class="wpie-selected-tables" aria-live="polite">' . esc_html__('Mesas selecionadas:', 'wp-ingresso-evento') . ' <strong data-selected-table-label>' . esc_html__('Nenhuma', 'wp-ingresso-evento') . '</strong></p>';
+            echo '<div class="wpie-public-map-legend"><span><i class="is-table"></i>' . esc_html__('Mesa disponível', 'wp-ingresso-evento') . '</span><span><i class="is-stage"></i>' . esc_html__('Palco', 'wp-ingresso-evento') . '</span><span><i class="is-dance"></i>' . esc_html__('Pista', 'wp-ingresso-evento') . '</span></div>';
+            echo '<script>(function(){const map=document.currentScript&&document.currentScript.closest(".wpie-public-seating-map");if(!map||map.dataset.selectionReady)return;map.dataset.selectionReady="1";const selected=new Set();const label=map.querySelector("[data-selected-table-label]");const update=()=>{const values=Array.from(selected).sort((a,b)=>a-b);if(label)label.textContent=values.length?values.map(n=>"Mesa "+n).join(", "):"Nenhuma";const form=document.querySelector(".wpie-buy-form");const field=form&&form.querySelector("[name=selected_tables]");if(field)field.value=JSON.stringify(values);};map.addEventListener("click",event=>{const button=event.target.closest("[data-table-number]");if(!button)return;const number=Number(button.dataset.tableNumber);if(selected.has(number)){selected.delete(number);button.setAttribute("aria-pressed","false");}else{selected.add(number);button.setAttribute("aria-pressed","true");}update();});const form=document.querySelector(".wpie-buy-form");if(form){form.addEventListener("submit",event=>{const field=form.querySelector("[name=selected_tables]");if(field)field.value=JSON.stringify(Array.from(selected).sort((a,b)=>a-b));});}update();})();</script>';
         }
         echo '</section>';
         return (string) ob_get_clean();
@@ -440,6 +449,7 @@ final class WPIE_Commerce {
             echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="wpie-buy-form">';
             echo '<input type="hidden" name="action" value="wpie_buy"><input type="hidden" name="event_id" value="' . esc_attr($event_id) . '">';
             wp_nonce_field('wpie_buy_' . $event_id, 'wpie_buy_nonce');
+            echo '<input type="hidden" name="selected_tables" value="[]">';
             foreach (['tickets'=>__('Ingressos','wp-ingresso-evento'),'tables'=>__('Mesas','wp-ingresso-evento')] as $kind=>$heading) {
                 if (($mode === 'tickets' && $kind !== 'tickets') || ($mode === 'tables' && $kind !== 'tables')) { continue; }
                 $kind_value = $kind === 'tables' ? 'table' : 'ticket';
@@ -605,6 +615,11 @@ final class WPIE_Commerce {
         $sectors = get_post_meta($event_id, self::SECTOR_META, true);
         $quantities = is_array($_POST['quantities'] ?? null) ? wp_unslash($_POST['quantities']) : [];
         $items = []; $face_total = 0; $fee_total = 0; $quantity_total = 0;
+        $selected_tables_raw = wp_unslash($_POST['selected_tables'] ?? '[]');
+        $selected_tables = is_string($selected_tables_raw) ? json_decode($selected_tables_raw, true) : [];
+        if (!is_array($selected_tables)) { $selected_tables = []; }
+        $selected_tables = array_values(array_unique(array_filter(array_map('absint', $selected_tables), static fn($number) => $number >= 1 && $number <= 400)));
+
         $mode=get_post_meta($event_id,'_wpie_sales_mode',true) ?: 'tickets';
         foreach ((array)$sectors as $sector) {
             if (($mode==='tickets' && $sector['kind']==='table') || ($mode==='tables' && $sector['kind']!=='table')) { continue; }
@@ -615,6 +630,11 @@ final class WPIE_Commerce {
             $items[] = ['sector_key'=>$sector['key'],'name'=>$sector['name'],'kind'=>$sector['kind'],'quantity'=>$qty,'unit_face_cents'=>$face,'unit_fee_cents'=>$fee];
             $face_total += $face * $qty; $fee_total += $fee * $qty; $quantity_total += $qty;
         }
+        $table_quantity = array_sum(array_map(static fn($item) => $item['kind'] === 'table' ? (int)$item['quantity'] : 0, $items));
+        if ($table_quantity > 0 && count($selected_tables) !== $table_quantity) {
+            wp_die(esc_html__('Selecione no mapa exatamente a mesma quantidade de mesas informada no pedido.', 'wp-ingresso-evento'), 400);
+        }
+        if ($table_quantity === 0) { $selected_tables = []; }
         if (!$items) { wp_die(esc_html__('Selecione pelo menos um ingresso ou uma mesa.', 'wp-ingresso-evento'), 400); }
 
         $discount_code = strtoupper(sanitize_text_field(wp_unslash($_POST['discount_code'] ?? '')));
@@ -675,6 +695,7 @@ final class WPIE_Commerce {
         }
         update_post_meta($order_id,'_wpie_event_id',$event_id);
         update_post_meta($order_id,'_wpie_items',$items);
+        if ($selected_tables) { update_post_meta($order_id, '_wpie_selected_tables', $selected_tables); }
         if ($discount_code !== '' && $discounted_quantity > 0) {
             update_post_meta($order_id,'_wpie_discount_code',$discount_code);
             update_post_meta($order_id,'_wpie_discount_code_key',$discount_code_key);
