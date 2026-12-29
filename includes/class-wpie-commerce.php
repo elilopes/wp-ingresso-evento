@@ -389,10 +389,6 @@ final class WPIE_Commerce {
             echo '<button type="submit" class="wpie-buy-submit">' . esc_html__('Continuar para pagamento','wp-ingresso-evento') . '</button></form>';
         }
         echo '</section>';
-            echo '<div class="wpie-purchase-total"><strong>' . esc_html__('Total estimado antes do desconto (com taxa de serviço):','wp-ingresso-evento') . '</strong> <output class="wpie-cart-total">R$ 0,00</output></div>';
-            echo '<button type="submit" class="wpie-buy-submit">' . esc_html__('Continuar para pagamento','wp-ingresso-evento') . '</button></form>';
-        }
-        echo '</section>';
         $efi_order_id = absint($_GET['wpie_efi_order'] ?? 0);
         if ($efi_order_id && (int)get_post_meta($efi_order_id, '_wpie_event_id', true) === $event_id && (int)get_post_field('post_author', $efi_order_id) === get_current_user_id() && get_post_meta($efi_order_id, '_wpie_payment_provider', true) === 'efi' && get_post_meta($efi_order_id, '_wpie_order_status', true) === 'pending') {
             $efi_payload = (string)get_post_meta($efi_order_id, '_wpie_efi_pix_copy_paste', true);
