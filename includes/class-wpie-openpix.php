@@ -75,15 +75,19 @@ final class WPIE_OpenPix {
         }
 
         $webhook_url = rest_url('wpie/v1/openpix-webhook');
-        $webhook = self::request('POST', '/api/v1/webhook', $p['openpix_app_id'], [
-            'name'=>'WP Ingresso Eventos - cobranças pagas',
-            'event'=>'OPENPIX:CHARGE_COMPLETED',
-            'url'=>$webhook_url,
-            'authorization'=>$p['openpix_webhook_secret'],
-        ]);
-        if (is_wp_error($webhook)) {
-            error_log('WPIE OpenPix webhook registration failed: ' . $webhook->get_error_message());
-            return new WP_Error('wpie_openpix_webhook_setup', 'Não foi possível registrar o webhook autenticado da OpenPix. Verifique a URL pública e as permissões da chave API.');
+        $webhook_key = 'wpie_openpix_hook_' . $user_id . '_' . substr(hash('sha256', $p['openpix_app_id'] . '|' . $p['openpix_webhook_secret']), 0, 20);
+        if (get_option($webhook_key) !== 'registered') {
+            $webhook = self::request('POST', '/api/v1/webhook', $p['openpix_app_id'], [
+                'name'=>'WP Ingresso Eventos - cobranças pagas',
+                'event'=>'OPENPIX:CHARGE_COMPLETED',
+                'url'=>$webhook_url,
+                'authorization'=>$p['openpix_webhook_secret'],
+            ]);
+            if (is_wp_error($webhook)) {
+                error_log('WPIE OpenPix webhook registration failed: ' . $webhook->get_error_message());
+                return new WP_Error('wpie_openpix_webhook_setup', 'Não foi possível registrar o webhook autenticado da OpenPix. Verifique a URL pública e as permissões da chave API.');
+            }
+            update_option($webhook_key, 'registered', false);
         }
 
         update_post_meta($order_id, '_wpie_payment_provider', 'openpix');
