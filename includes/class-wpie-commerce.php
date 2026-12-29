@@ -404,8 +404,7 @@ final class WPIE_Commerce {
         if (!$table_cells) {
             echo '<p>' . esc_html__('A disposição do salão ainda não possui mesas configuradas. A organização deve configurar o mapa no painel do evento.', 'wp-ingresso-evento') . '</p>';
         } else {
-            echo '<p class="wpie-public-map-description">' . esc_html__('Visualização ilustrativa da disposição do salão. A compra continua sendo feita pela quantidade do setor de mesas.', 'wp-ingresso-evento') . '</p>';
-            echo '<p class="wpie-public-map-description">' . esc_html__('Clique nas mesas para selecioná-las. A numeração identifica cada mesa no mapa.', 'wp-ingresso-evento') . '</p>';
+            echo '<p class="wpie-public-map-description">' . esc_html__('Clique nas mesas numeradas para selecioná-las. Depois, informe no setor de mesas a mesma quantidade de mesas selecionadas.', 'wp-ingresso-evento') . '</p>';
             echo '<div class="wpie-public-map-scroll"><div class="wpie-public-map-grid" style="grid-template-columns:repeat(' . esc_attr($cols) . ',minmax(40px,1fr))">';
             $table_number = 0;
             for ($r = 0; $r < $rows; $r++) {
