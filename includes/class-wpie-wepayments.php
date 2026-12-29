@@ -60,7 +60,7 @@ final class WPIE_WEPayments {
     }
     public static function create_payin(int $order_id,int $merchant_id,string $buyer_name,string $buyer_email,string $buyer_document,int $amount_cents){
         if(!self::configured())return new WP_Error('wpie_wepayments_blocked',__('WEpayments não está autorizada/homologada para Payin multi-organizador.','wp-ingresso-evento'));
-        if($merchant_id<1||$amount_cents<1||!in_array(strlen($buyer_document),[11,14],true))return new WP_Error('wpie_wepayments_buyer',__('Merchant ID, valor ou CPF/CNPJ do comprador inválido para WEpayments.','wp-ingresso-evento'));
+        if($merchant_id<2||$merchant_id>10000||$amount_cents<1||!in_array(strlen($buyer_document),[11,14],true))return new WP_Error('wpie_wepayments_buyer',__('Merchant ID, valor ou CPF/CNPJ do comprador inválido para WEpayments.','wp-ingresso-evento'));
         $invoice='WPIE-'.$order_id;
         $payload=['merchant_id'=>$merchant_id,'invoice'=>$invoice,'notification_url'=>rest_url('wpie/v1/wepayments-webhook'),'payment_method'=>'pix','amount'=>$amount_cents,'currency'=>'BRL','country'=>'BR',
             'buyer'=>['name'=>sanitize_text_field($buyer_name),'email'=>sanitize_email($buyer_email),'document'=>['type'=>strlen($buyer_document)===14?'CNPJ':'CPF','number'=>$buyer_document]],
@@ -82,7 +82,7 @@ final class WPIE_WEPayments {
         if (!self::configured() || empty($s['payout_authorized'])) return new WP_Error('wpie_wepayments_payout_blocked',__('Payout WEpayments bloqueado: autorização contratual e homologação específicas são obrigatórias.','wp-ingresso-evento'));
         if (!$order_id || get_post_type($order_id)!=='wpie_order') return new WP_Error('wpie_wepayments_payout_order',__('Pedido associado ao repasse não encontrado.','wp-ingresso-evento'));
         $document=preg_replace('/\\D+/','',$document);
-        if ($merchant_id<1 || $amount_cents<1 || !in_array(strlen($document),[11,14],true) || trim($beneficiary_name)==='' || trim($pix_key)==='') return new WP_Error('wpie_wepayments_payout_data',__('Dados do merchant, valor ou beneficiário inválidos para Payout.','wp-ingresso-evento'));
+        if ($merchant_id<2 || $merchant_id>10000 || $amount_cents<1 || !in_array(strlen($document),[11,14],true) || trim($beneficiary_name)==='' || trim($pix_key)==='') return new WP_Error('wpie_wepayments_payout_data',__('Dados do merchant, valor ou beneficiário inválidos para Payout.','wp-ingresso-evento'));
         if (get_post_meta($order_id,'_wpie_wepayments_payout_invoice',true)!=='') return new WP_Error('wpie_wepayments_payout_duplicate',__('Já existe uma solicitação de Payout para este pedido. Consulte o status antes de tentar novamente.','wp-ingresso-evento'));
         $invoice='WPIE-PAYOUT-'.$order_id;
         update_post_meta($order_id,'_wpie_wepayments_payout_invoice',$invoice);
