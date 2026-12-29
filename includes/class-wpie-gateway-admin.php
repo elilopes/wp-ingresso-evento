@@ -27,6 +27,7 @@ final class WPIE_Gateway_Admin {
         add_action('admin_post_wpie_save_gateway_admin', [$this, 'save_admin']);
         add_action('admin_post_wpie_save_receivers', [$this, 'save_receivers']);
         add_action('admin_post_wpie_save_open_finance', [$this, 'save_open_finance']);
+        add_action('admin_post_wpie_save_open_finance_partners', [$this, 'save_open_finance_partners']);
         add_action('admin_post_wpie_admin_mp_connect', [$this, 'start_mp_oauth']);
         add_action('admin_post_wpie_admin_mp_callback', [$this, 'finish_mp_oauth']);
         add_filter('do_shortcode_tag', [$this, 'filter_account_shortcode'], 20, 4);
@@ -115,7 +116,7 @@ final class WPIE_Gateway_Admin {
         echo '<p>' . esc_html__('Parceiro implementado: Celcoin — Open Finance as a Service / Pagamento Instantâneo ITP com redirecionamento. O checkout só é liberado após credenciais, contrato, brandId, URL de retorno registrada e segredo de webhook.', 'wp-ingresso-evento') . '</p>';
         $of = get_option('wpie_open_finance', []); if (!is_array($of)) { $of = []; }
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_open_finance">'; wp_nonce_field('wpie_save_open_finance');
-        echo '<p><strong>Parceiro ITP:</strong> Celcoin</p>';
+        echo '<details class="wpie-open-finance-partner" open><summary><strong>Celcoin — Open Finance ITP</strong><span class="wpie-disclosure-label"></span></summary><div class="wpie-open-finance-fields">';
         echo '<p><label>Ambiente <select name="environment"><option value="sandbox" ' . selected($of['environment'] ?? 'sandbox','sandbox',false) . '>Sandbox</option><option value="production" ' . selected($of['environment'] ?? 'sandbox','production',false) . '>Produção</option></select></label></p>';
         echo '<p><label>Client ID<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($of['client_id']) ? 'Credencial salva — deixe vazio para manter' : 'Client ID Celcoin') . '"></label></p>';
         echo '<p><label>Client Secret<br><input class="regular-text" type="password" autocomplete="new-password" name="client_secret" value="" placeholder="' . esc_attr(!empty($of['client_secret']) ? 'Credencial salva — deixe vazio para manter' : 'Client Secret Celcoin') . '"></label></p>';
@@ -128,7 +129,8 @@ final class WPIE_Gateway_Admin {
         echo '<p><label><input type="checkbox" name="production_certified" value="1" ' . checked(!empty($of['production_certified']), true, false) . '> Homologação/certificação de produção concluída</label></p>';
         echo '<p><label><input type="checkbox" name="enabled" value="1" ' . checked(!empty($of['enabled']), true, false) . '> Habilitar iniciação Celcoin no checkout</label></p>';
         echo '<p><strong>Distribuição financeira:</strong> a API ITP documentada inicia pagamento para um único recebedor. O plugin registra a taxa da plataforma como valor a receber, mas não executa split automático por esta API. Para reter e distribuir a taxa automaticamente, será necessário contratar e integrar um produto de split/liquidação compatível, com aprovação comercial e técnica do parceiro. Não marque a integração como homologada para split sem esse produto.</p>';
-        submit_button(__('Salvar configuração Celcoin Open Finance', 'wp-ingresso-evento')); echo '</form>';
+        submit_button(__('Salvar configuração Celcoin Open Finance', 'wp-ingresso-evento')); echo '</form></div></details>';
+        $this->render_open_finance_partner_settings();
         $settled_orders = get_posts(['post_type'=>'wpie_order','post_status'=>'publish','numberposts'=>500,'meta_query'=>['relation'=>'AND',['key'=>'_wpie_payment_provider','value'=>'celcoin_itp'],['key'=>'_wpie_order_status','value'=>'paid']]]);
         $fee_due_total = 0;
         echo '<hr><h2>Conciliação de taxa da plataforma — Celcoin ITP</h2>';
@@ -144,6 +146,114 @@ final class WPIE_Gateway_Admin {
             echo '</tbody><tfoot><tr><th colspan="3">Total de taxa a receber</th><th>R$ ' . esc_html(number_format($fee_due_total/100,2,',','.')) . '</th><th></th></tr></tfoot></table>';
         } else { echo '<p>Nenhum pedido Celcoin liquidado ainda.</p>'; }
         echo '</div>';
+    }
+
+    /** Render configurable Open Finance partner credentials. These records do not activate checkout adapters. */
+    private function render_open_finance_partner_settings(): void {
+        $partners = [
+            'efi_bank' => [
+                'name' => 'Efí Bank',
+                'note' => 'A Efí publica API Open Finance para iniciação Pix, OAuth2, certificado mTLS e ambientes de homologação e produção. Esta tela armazena as credenciais; o adaptador Open Finance específico ainda precisa ser implementado e homologado.',
+                'url' => 'https://dev.efipay.com.br/docs/api-open-finance/credenciais/',
+                'base' => 'https://openfinance-h.api.efipay.com.br',
+            ],
+            'klavi' => [
+                'name' => 'Klavi',
+                'note' => 'A Klavi IP declara atuação como ITP e oferece pagamentos via Open Finance. Solicite ao time comercial a documentação de integração, credenciais, ambientes e parâmetros de webhook.',
+                'url' => 'https://www.klavi.ai/pagamentos-via-open-finance',
+                'base' => '',
+            ],
+            'iniciador' => [
+                'name' => 'Iniciador',
+                'note' => 'O Iniciador declara licença ITP e infraestrutura de iniciação de pagamentos. A integração depende de onboarding, contrato e documentação técnica fornecida ao cliente.',
+                'url' => 'https://iniciador.com.br/infraestrutura/iniciadora-de-pagamentos',
+                'base' => '',
+            ],
+            'wepayout' => [
+                'name' => 'WePayOut',
+                'note' => 'A We Pay Out Instituição de Pagamento consta entre as ITPs habilitadas. A disponibilidade de API comercial, documentação, sandbox e credenciais deve ser confirmada diretamente com o parceiro.',
+                'url' => 'https://finsidersbrasil.com.br/economia-open/klavi-trio-e-wepayout-recebem-sinal-verde-para-operar-como-itp-no-open-finance/',
+                'base' => '',
+            ],
+            'trio' => [
+                'name' => 'Trio',
+                'note' => 'A Trio IP consta entre as ITPs habilitadas. A disponibilidade de API comercial, documentação, sandbox e credenciais deve ser confirmada diretamente com o parceiro.',
+                'url' => 'https://finsidersbrasil.com.br/economia-open/klavi-trio-e-wepayout-recebem-sinal-verde-para-operar-como-itp-no-open-finance/',
+                'base' => '',
+            ],
+        ];
+        $saved = get_option('wpie_open_finance_partners', []);
+        if (!is_array($saved)) { $saved = []; }
+        echo '<style>
+            .wpie-open-finance-partner{margin:14px 0;border:1px solid #c3c4c7;background:#fff}
+            .wpie-open-finance-partner>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;cursor:pointer;list-style:none}
+            .wpie-open-finance-partner>summary::-webkit-details-marker{display:none}
+            .wpie-open-finance-partner>summary:after{content:"";border:solid currentColor;border-width:0 2px 2px 0;padding:4px;transform:rotate(45deg);margin-left:8px}
+            .wpie-open-finance-partner[open]>summary:after{transform:rotate(225deg)}
+            .wpie-open-finance-partner .wpie-disclosure-label:before{content:"Exibir"}
+            .wpie-open-finance-partner[open] .wpie-disclosure-label:before{content:"Ocultar"}
+            .wpie-open-finance-fields{padding:0 16px 16px;border-top:1px solid #dcdcde}
+            .wpie-open-finance-fields .description{max-width:900px}
+        </style>';
+        echo '<hr><h2>Outros parceiros de Open Finance (ITP)</h2>';
+        echo '<p>Cadastre os dados recebidos de cada parceiro. Salvar credenciais ou marcar contrato/homologação nesta tela não significa que o checkout esteja integrado: os cinco adaptadores abaixo permanecem bloqueados para vendas até existir implementação e homologação ponta a ponta.</p>';
+        foreach ($partners as $key => $partner) {
+            $p = is_array($saved[$key] ?? null) ? $saved[$key] : [];
+            echo '<details class="wpie-open-finance-partner"><summary><strong>' . esc_html($partner['name']) . '</strong><span class="wpie-disclosure-label"></span></summary><div class="wpie-open-finance-fields">';
+            echo '<p>' . esc_html($partner['note']) . ' <a href="' . esc_url($partner['url']) . '" target="_blank" rel="noopener noreferrer">Documentação / informações do parceiro</a></p>';
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_open_finance_partners"><input type="hidden" name="partner" value="' . esc_attr($key) . '">';
+            wp_nonce_field('wpie_save_open_finance_partners_' . $key);
+            echo '<p><label>Ambiente <select name="environment"><option value="sandbox" ' . selected($p['environment'] ?? 'sandbox', 'sandbox', false) . '>Sandbox / homologação</option><option value="production" ' . selected($p['environment'] ?? 'sandbox', 'production', false) . '>Produção</option></select></label></p>';
+            if ($key === 'efi_bank') {
+                echo '<p><label>URL base da API (homologação)<br><input class="regular-text" type="url" name="api_base_url" value="' . esc_attr($p['api_base_url'] ?? $partner['base']) . '"></label></p>';
+                echo '<p><label>Client ID<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($p['client_id']) ? 'Credencial salva — deixe vazio para manter' : 'Client ID da aplicação Efí') . '"></label></p>';
+                echo '<p><label>Client Secret<br><input class="regular-text" type="password" autocomplete="new-password" name="client_secret" value="" placeholder="' . esc_attr(!empty($p['client_secret']) ? 'Credencial salva — deixe vazio para manter' : 'Client Secret da aplicação Efí') . '"></label></p>';
+                echo '<p><label>Certificado mTLS (PEM)<br><textarea class="large-text code" rows="5" name="certificate" placeholder="' . esc_attr(!empty($p['certificate']) ? 'Certificado salvo — deixe vazio para manter' : 'Cole o certificado PEM exigido pela integração Efí') . '"></textarea></label></p>';
+                echo '<p><label>Senha do certificado (se houver)<br><input class="regular-text" type="password" autocomplete="new-password" name="certificate_password" value="" placeholder="' . esc_attr(!empty($p['certificate_password']) ? 'Senha salva — deixe vazio para manter' : '') . '"></label></p>';
+                echo '<p class="description">A Efí exige certificado e credenciais de aplicação; a URL de retorno e webhook deverão ser configuradas na aplicação Efí quando o adaptador for implementado.</p>';
+            } else {
+                echo '<p><label>URL base da API fornecida pelo parceiro (opcional)<br><input class="regular-text" type="url" name="api_base_url" value="' . esc_attr($p['api_base_url'] ?? '') . '" placeholder="https://..."></label></p>';
+                echo '<p><label>Client ID / identificador OAuth<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($p['client_id']) ? 'Credencial salva — deixe vazio para manter' : 'Informado pelo parceiro') . '"></label></p>';
+                echo '<p><label>Client Secret / segredo OAuth<br><input class="regular-text" type="password" autocomplete="new-password" name="client_secret" value="" placeholder="' . esc_attr(!empty($p['client_secret']) ? 'Credencial salva — deixe vazio para manter' : 'Informado pelo parceiro') . '"></label></p>';
+            }
+            foreach (['api_key'=>'API Key / Access Token','webhook_secret'=>'Segredo de assinatura do webhook','account_id'=>'ID da conta / recebedor / merchant','tenant_id'=>'ID do tenant / aplicação'] as $field=>$label) {
+                echo '<p><label>' . esc_html($label) . '<br><input class="regular-text" type="password" autocomplete="new-password" name="' . esc_attr($field) . '" value="" placeholder="' . esc_attr(!empty($p[$field]) ? 'Dado salvo — deixe vazio para manter' : 'Informado pelo parceiro, se aplicável') . '"></label></p>';
+            }
+            echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($p['contracted']), true, false) . '> Contrato comercial / onboarding aprovado</label></p>';
+            echo '<p><label><input type="checkbox" name="technical_reviewed" value="1" ' . checked(!empty($p['technical_reviewed']), true, false) . '> Credenciais e documentação recebidas e revisadas</label></p>';
+            echo '<p><label><input type="checkbox" name="configuration_enabled" value="1" ' . checked(!empty($p['configuration_enabled']), true, false) . '> Manter configuração deste parceiro ativa (não habilita checkout)</label></p>';
+            echo '<p><strong>Estado da integração:</strong> <span style="color:#996800">Configuração administrativa disponível; adaptador de checkout ainda não implementado/homologado.</span></p>';
+            submit_button('Salvar configuração ' . $partner['name']);
+            echo '</form></div></details>';
+        }
+    }
+
+    public function save_open_finance_partners(): void {
+        $partner = sanitize_key(wp_unslash($_POST['partner'] ?? ''));
+        $allowed = ['efi_bank','klavi','iniciador','wepayout','trio'];
+        if (!current_user_can('manage_options') || !in_array($partner, $allowed, true) || !check_admin_referer('wpie_save_open_finance_partners_' . $partner)) {
+            wp_die(esc_html__('Acesso não autorizado.', 'wp-ingresso-evento'), 403);
+        }
+        $all = get_option('wpie_open_finance_partners', []);
+        if (!is_array($all)) { $all = []; }
+        $old = is_array($all[$partner] ?? null) ? $all[$partner] : [];
+        $data = [
+            'environment' => (($_POST['environment'] ?? '') === 'production') ? 'production' : 'sandbox',
+            'api_base_url' => esc_url_raw(wp_unslash($_POST['api_base_url'] ?? '')),
+            'contracted' => !empty($_POST['contracted']) ? 1 : 0,
+            'technical_reviewed' => !empty($_POST['technical_reviewed']) ? 1 : 0,
+            'configuration_enabled' => !empty($_POST['configuration_enabled']) ? 1 : 0,
+        ];
+        $secret_fields = ['client_id','client_secret','api_key','webhook_secret','account_id','tenant_id','certificate','certificate_password'];
+        foreach ($secret_fields as $field) {
+            $raw = (string)wp_unslash($_POST[$field] ?? '');
+            $value = trim($field === 'certificate' ? sanitize_textarea_field($raw) : sanitize_text_field($raw));
+            $data[$field] = $value !== '' ? $this->encrypt($value) : (string)($old[$field] ?? '');
+        }
+        $all[$partner] = $data;
+        update_option('wpie_open_finance_partners', $all, false);
+        wp_safe_redirect(add_query_arg('wpie_gateway_saved', '1', admin_url('edit.php?post_type=wpie_event&page=wpie-gateways')));
+        exit;
     }
 
     public function save_admin(): void {
