@@ -20,6 +20,7 @@ final class WPIE_Gateway_Admin {
         'efi_open_finance' => 'Efí Bank — Open Finance (ITP)',
         'efi' => 'Efí Bank — Pix imediato',
         'openpix' => 'OpenPix / Woovi — Pix imediato',
+        'trio' => 'Trio — Pix com split multi-organizador',
     ];
     private const LIVE_ADAPTERS = ['mercadopago','picpay','infinitepay','stone','paypal','efi','openpix'];
 
