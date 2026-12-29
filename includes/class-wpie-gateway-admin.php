@@ -90,7 +90,8 @@ final class WPIE_Gateway_Admin {
                     echo '<p><label>' . esc_html($label) . '<br><input type="password" autocomplete="new-password" name="providers[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="" class="regular-text" placeholder="' . esc_attr($exists ? 'Credencial salva — deixe vazio para manter' : 'Informe somente se já foi emitida pelo provedor') . '"></label></p>';
                 }
             }
-            echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][technical_approved]" value="1" ' . checked(!empty($p['technical_approved']), true, false) . '> Homologação técnica concluída (credenciais, split, webhook e validação testados)</label></p>';
+            echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][technical_approved]" value="1" ' . checked(!empty($p['technical_approved']), true, false) . '> Homologação técnica concluída (credenciais, webhook e validação testados)</label></p>';
+            if ($key === 'efi') { echo '<p><label><input type="checkbox" name="providers[efi][mtls_configured]" value="1" ' . checked(!empty($p['mtls_configured']), true, false) . '> mTLS do webhook Efí configurado e validado no servidor web/proxy (SSL_CLIENT_VERIFY=SUCCESS)</label></p>'; }
             $adapter = in_array($key, self::LIVE_ADAPTERS, true);
             echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][enabled]" value="1" ' . checked(!empty($p['enabled']), true, false) . ' ' . disabled(!$adapter, true, false) . '> Habilitar este gateway para novas vendas</label></p>';
             $ready = $adapter && !empty($p['enabled']) && !empty($p['commercial_approved']) && !empty($p['technical_approved']);
@@ -155,6 +156,7 @@ final class WPIE_Gateway_Admin {
                 'commercial_approved' => !empty($raw['commercial_approved']) ? 1 : 0,
                 'technical_approved' => !empty($raw['technical_approved']) ? 1 : 0,
                 'enabled' => !empty($raw['enabled']) ? 1 : 0,
+                'mtls_configured' => ($key === 'efi' && !empty($raw['mtls_configured'])) ? 1 : 0,
                 'environment' => (($raw['environment'] ?? '') === 'production') ? 'production' : 'sandbox',
             ];
             foreach (['client_id','client_secret','api_key','webhook_secret','platform_account_id'] as $field) {
