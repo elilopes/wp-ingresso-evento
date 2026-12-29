@@ -27,6 +27,7 @@ final class WPIE_Plugin {
         add_action('init', [$this, 'register_shortcodes']);
         add_action('admin_menu', [$this, 'admin_menu']);
         add_action('admin_init', [$this, 'register_settings']);
+        add_action('admin_notices', [$this, 'show_layout_lock_notice']);
         add_action('add_meta_boxes', [$this, 'add_submission_meta_box']);
         add_action('save_post_wpie_event', [$this, 'save_event_layout']);
         add_action('save_post_wpie_event', [$this, 'save_event_admin_fields'], 20, 2);
@@ -312,7 +313,33 @@ final class WPIE_Plugin {
           'dance_position'=>in_array($raw['dance_position']??'center',['center','front','back','left','right'],true)?$raw['dance_position']:'center',
           'table_rows'=>max(0,min(20,(int)($raw['table_rows']??3))),'table_cols'=>max(0,min(20,(int)($raw['table_cols']??4))),
           'tables_around_dance'=>!empty($raw['tables_around_dance'])?1:0,'cells'=>$cells];
+        $current = get_post_meta($post_id, '_wpie_event_layout', true);
+        if (is_array($current) && $current !== $clean) {
+            global $wpdb;
+            $reservation_table = $wpdb->prefix . 'wpie_table_reservations';
+            $table_exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $reservation_table));
+            if ($table_exists === $reservation_table) {
+                $locked = (int)$wpdb->get_var($wpdb->prepare(
+                    "SELECT COUNT(*) FROM {$reservation_table} WHERE event_id=%d AND (status='sold' OR (status='reserved' AND expires_at>=%d))",
+                    $post_id, time()
+                ));
+                if ($locked > 0) {
+                    set_transient('wpie_layout_locked_notice_' . get_current_user_id(), 1, 90);
+                    return;
+                }
+            }
+        }
         update_post_meta($post_id,'_wpie_event_layout',$clean);
+    }
+
+    public function show_layout_lock_notice(): void {
+        if (!is_admin() || !current_user_can('edit_posts')) { return; }
+        $key = 'wpie_layout_locked_notice_' . get_current_user_id();
+        if (!get_transient($key)) { return; }
+        delete_transient($key);
+        echo '<div class="notice notice-error is-dismissible"><p>' .
+            esc_html__('O mapa não foi alterado: este evento já possui mesas vendidas ou reservas ativas. Para preservar a identidade e a numeração das mesas, finalize ou libere as reservas antes de modificar a disposição do salão.', 'wp-ingresso-evento') .
+            '</p></div>';
     }
 
     public function render_submission_meta_box($post): void {
