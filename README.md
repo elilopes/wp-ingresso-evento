@@ -59,6 +59,16 @@ O organizador acessa **Recebimentos** para cadastrar credenciais/contas própria
 - URL de webhook: `/wp-json/wpie/v1/paypal-webhook`.
 - Esta integração recebe na conta PayPal vinculada às credenciais do organizador. Não implementa split/partner fee nem onboarding PayPal Complete Payments; esses recursos exigem aprovação de plataforma/partner, onboarding de vendedores e contrato próprio.
 
+### Efí Bank — Pix imediato (SDK oficial)
+
+- Dependência oficial `efipay/sdk-php-apis-efi` instalada via Composer (`^1.19.1`); o plugin não copia nem mantém um fork da SDK.
+- O organizador cadastra Client ID, Client Secret, chave Pix e certificado PEM (com chave privada) em **Meus dados → Recebimentos**. Os segredos e o certificado são criptografados no servidor com AES-256-GCM; os campos não são exibidos novamente.
+- A cobrança imediata é criada pela SDK com TXID vinculado ao pedido, valor total em BRL e expiração limitada à reserva do estoque. O QR Code e o Pix Copia e Cola são exibidos ao comprador.
+- O plugin configura o webhook Pix na Efí para a chave cadastrada. O endpoint do plugin só aceita notificações quando o servidor web confirma mTLS por meio de `SSL_CLIENT_VERIFY=SUCCESS`. Configure a validação do certificado cliente Efí no Nginx/Apache ou proxy TLS e encaminhe esse estado ao PHP; não exponha a rota sem essa validação.
+- O webhook não é prova isolada de pagamento: o servidor consulta a cobrança diretamente na Efí e só emite os ingressos quando a cobrança estiver `CONCLUIDA` e o valor recebido corresponder ao pedido. Notificações repetidas são idempotentes; pagamentos após expiração vão para revisão e não emitem ingressos automaticamente.
+- Esta primeira etapa cobre Pix imediato. O valor é liquidado na conta Efí do organizador; não há split automático nesta etapa. Pix Automático, Open Finance/biometria, boleto/carnê, cartão/3DS, links, assinaturas e split permanecem como módulos subsequentes e não são apresentados como métodos disponíveis.
+- A habilitação exige aprovação comercial e homologação técnica do administrador, credenciais do organizador e SDK instalada. O campo de homologação é uma declaração operacional: não substitui teste ponta a ponta real com credenciais sandbox/produção e infraestrutura mTLS validada.
+
 ### Ton, Samsung Pay, Google Pay e Apple Pay
 
 - **Ton:** permanece desabilitado porque não há integração pública oficial de checkout online com confirmação de liquidação validada para este produto. Ton não é a mesma API que Stone/Pagar.me.
@@ -125,6 +135,8 @@ Shortcodes:
 - [Stone Dev Center — Apple Pay](https://devcenter.stone.com.br/stone-v5-apple-pay)
 - [PayPal Orders v2](https://developer.paypal.com/api/orders/v2)
 - [PayPal webhook signature verification](https://developer.paypal.com/api/webhooks/v1/definitions/verify_webhook_signature)
+- [Efí SDK PHP oficial](https://github.com/efipay/sdk-php-apis-efi)
+- [Documentação Efí](https://dev.efipay.com.br/)
 - [Google Pay Web API](https://developers.google.com/pay/api/web/guides/tutorial)
 - [Apple Pay on the Web — merchant validation](https://developer.apple.com/documentation/applepayontheweb/providing-merchant-validation)
 - [Samsung Pay Web Checkout](https://developer.samsung.com/pay/merchant/web-checkout-sdk/overview.html)
