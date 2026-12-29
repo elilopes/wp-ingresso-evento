@@ -155,11 +155,16 @@
       }
       window.setTimeout(function () { map.invalidateSize(); }, 100);
     }
-    if (searchForm) searchForm.addEventListener('submit', function (event) {
-      event.preventDefault();
+    function submitAddressSearch() {
       const query = searchInput ? searchInput.value.trim() : '';
       if (query.length < 3) { setStatus('Digite pelo menos 3 caracteres para consultar.', false); return; }
       searchAddress(query);
+    }
+    if (searchForm) searchForm.addEventListener('click', function (event) {
+      if (event.target.closest('.wpie-map-search-submit')) submitAddressSearch();
+    });
+    if (searchInput) searchInput.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') { event.preventDefault(); submitAddressSearch(); }
     });
     openButton.addEventListener('click', openMap);
     if (locateButton) locateButton.addEventListener('click', function () {
