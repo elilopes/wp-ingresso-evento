@@ -39,6 +39,75 @@ final class WPIE_Efi_Open_Finance {
     }
 
     /**
+     * WordPress HTTP API does not expose client-certificate/private-key options.
+     * Use cURL with strict TLS verification, falling back to PHP HTTPS streams.
+     */
+    private static function mtls_transport(string $method, string $url, array $headers, ?string $body, string $cert_path, string $key_path, string $password) {
+        $header_lines = [];
+        foreach ($headers as $name => $value) { $header_lines[] = $name . ': ' . $value; }
+        if (function_exists('curl_init')) {
+            $handle = curl_init($url);
+            $options = [
+                CURLOPT_RETURNTRANSFER=>true,
+                CURLOPT_HEADER=>false,
+                CURLOPT_CUSTOMREQUEST=>strtoupper($method),
+                CURLOPT_HTTPHEADER=>$header_lines,
+                CURLOPT_CONNECTTIMEOUT=>10,
+                CURLOPT_TIMEOUT=>25,
+                CURLOPT_SSL_VERIFYPEER=>true,
+                CURLOPT_SSL_VERIFYHOST=>2,
+                CURLOPT_SSLCERT=>$cert_path,
+                CURLOPT_SSLCERTTYPE=>'PEM',
+                CURLOPT_SSLKEY=>$key_path,
+                CURLOPT_SSLKEYTYPE=>'PEM',
+            ];
+            if ($password !== '') { $options[CURLOPT_SSLCERTPASSWD] = $password; }
+            if ($body !== null) { $options[CURLOPT_POSTFIELDS] = $body; }
+            curl_setopt_array($handle, $options);
+            $response_body = curl_exec($handle);
+            $status = (int)curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+            $error = curl_error($handle);
+            curl_close($handle);
+            if ($response_body === false) {
+                return new WP_Error('wpie_efi_of_transport', 'Falha na conexão mTLS com a Efí: ' . sanitize_text_field($error));
+            }
+            return ['status'=>$status, 'body'=>(string)$response_body];
+        }
+
+        $host = (string)wp_parse_url($url, PHP_URL_HOST);
+        $ssl = [
+            'verify_peer'=>true,
+            'verify_peer_name'=>true,
+            'allow_self_signed'=>false,
+            'local_cert'=>$cert_path,
+            'local_pk'=>$key_path,
+            'SNI_enabled'=>true,
+            'peer_name'=>$host,
+        ];
+        if ($password !== '') { $ssl['passphrase'] = $password; }
+        $context = stream_context_create([
+            'ssl'=>$ssl,
+            'http'=>[
+                'method'=>strtoupper($method),
+                'header'=>implode("\r\n", $header_lines),
+                'content'=>$body ?? '',
+                'timeout'=>25,
+                'ignore_errors'=>true,
+            ],
+        ]);
+        $response_body = @file_get_contents($url, false, $context);
+        $response_headers = $http_response_header ?? [];
+        $status = 0;
+        if (isset($response_headers[0]) && preg_match('/\\s(\\d{3})\\s/', $response_headers[0], $matches)) {
+            $status = (int)$matches[1];
+        }
+        if ($response_body === false && $status === 0) {
+            return new WP_Error('wpie_efi_of_transport', 'Falha na conexão HTTPS/mTLS com a Efí.');
+        }
+        return ['status'=>$status, 'body'=>(string)$response_body];
+    }
+
+    /**
      * Make an Efí mTLS request. Certificate and private key are decrypted only
      * for the duration of the request and written to private temporary files.
      */
@@ -76,26 +145,16 @@ final class WPIE_Efi_Open_Finance {
             foreach ($extra_headers as $header_name => $header_value) {
                 $headers[sanitize_text_field((string)$header_name)] = sanitize_text_field((string)$header_value);
             }
-            $args = [
-                'method'=>strtoupper($method),
-                'timeout'=>25,
-                'redirection'=>0,
-                'headers'=>$headers,
-                'sslverify'=>true,
-                'sslcert'=>$cert_path,
-                'sslkey'=>$key_path,
-            ];
-            if ($password !== '') { $args['sslpassword'] = $password; }
-            if ($payload !== null) { $args['body'] = wp_json_encode($payload); }
-            $response = wp_remote_request(self::base_url() . $path, $args);
+            $response = self::mtls_transport(strtoupper($method), self::base_url() . $path, $headers,
+                $payload !== null ? wp_json_encode($payload) : null, $cert_path, $key_path, $password);
         } finally {
             @unlink($cert_path);
             @unlink($key_path);
             unset($certificate, $private_key, $password);
         }
         if (is_wp_error($response)) { return $response; }
-        $status = (int)wp_remote_retrieve_response_code($response);
-        $body = json_decode(wp_remote_retrieve_body($response), true);
+        $status = (int)$response['status'];
+        $body = json_decode((string)$response['body'], true);
         if ($status < 200 || $status >= 300 || !is_array($body)) {
             $message = is_array($body) ? (string)($body['mensagem'] ?? $body['message'] ?? $body['nome'] ?? 'A API Efí Open Finance recusou a requisição.') : 'Resposta inválida da API Efí Open Finance.';
             return new WP_Error('wpie_efi_of_api', $message, ['status'=>$status]);
@@ -131,24 +190,17 @@ final class WPIE_Efi_Open_Finance {
                 file_put_contents($key_path, $private_key, LOCK_EX) === false) {
                 return new WP_Error('wpie_efi_of_certificate_io', 'Não foi possível preparar os arquivos PEM para mTLS.');
             }
-            $args = [
-                'timeout'=>25, 'redirection'=>0, 'sslverify'=>true,
-                'sslcert'=>$cert_path, 'sslkey'=>$key_path,
-                'headers'=>[
-                    'Authorization'=>'Basic ' . base64_encode($client_id . ':' . $client_secret),
-                    'Accept'=>'application/json', 'Content-Type'=>'application/json',
-                ],
-                'body'=>wp_json_encode(['grant_type'=>'client_credentials']),
-            ];
-            if ($password !== '') { $args['sslpassword'] = $password; }
-            $response = wp_remote_post(self::base_url() . '/v1/oauth/token', $args);
+            $response = self::mtls_transport('POST', self::base_url() . '/v1/oauth/token', [
+                'Authorization'=>'Basic ' . base64_encode($client_id . ':' . $client_secret),
+                'Accept'=>'application/json', 'Content-Type'=>'application/json',
+            ], wp_json_encode(['grant_type'=>'client_credentials']), $cert_path, $key_path, $password);
         } finally {
             @unlink($cert_path); @unlink($key_path);
             unset($certificate, $private_key, $password, $client_secret);
         }
         if (is_wp_error($response)) { return $response; }
-        $status = (int)wp_remote_retrieve_response_code($response);
-        $body = json_decode(wp_remote_retrieve_body($response), true);
+        $status = (int)$response['status'];
+        $body = json_decode((string)$response['body'], true);
         if ($status < 200 || $status >= 300 || empty($body['access_token'])) {
             return new WP_Error('wpie_efi_of_auth', 'A autenticação OAuth2/mTLS na Efí falhou. Confira credenciais, certificado e escopos.');
         }
