@@ -8,7 +8,10 @@ final class WPIE_Plugin {
         return self::$instance;
     }
     private function __construct() {
+        $autoload = WPIE_PATH . 'vendor/autoload.php';
+        if (is_readable($autoload)) { require_once $autoload; }
         require_once WPIE_PATH . 'includes/class-wpie-celcoin-itp.php';
+        require_once WPIE_PATH . 'includes/class-wpie-efi-pix.php';
         require_once WPIE_PATH . 'includes/class-wpie-extra-gateways.php';
         require_once WPIE_PATH . 'includes/class-wpie-commerce.php';
         require_once WPIE_PATH . 'includes/class-wpie-gateway-admin.php';
