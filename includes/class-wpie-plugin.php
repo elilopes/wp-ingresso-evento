@@ -215,29 +215,84 @@ final class WPIE_Plugin {
         $collapsible = $atts['collapsible'] === 'yes';
         $collapsed = $atts['collapsed'] === 'yes';
         if (!$show_form) return '';
-        $s=get_option('wpie_settings',[]);
-        if(empty($s['submission_enabled']) || (isset($s['form_enabled']) && empty($s['form_enabled']))) return current_user_can('manage_options')?'<p>O cadastro de eventos ou o formulário está desabilitado nas configurações do plugin.</p>':'';
-        wp_enqueue_style('wpie-public');$fields=$this->get_form_fields();$has_address=false;$has_venue=false;foreach($fields as $configured_field){if(($configured_field['key']??'')==='address'&&($configured_field['type']??'')==='text'){$has_address=true;}if(($configured_field['key']??'')==='venue'&&($configured_field['type']??'')==='text'){$has_venue=true;}}if($has_address){wp_enqueue_style('wpie-map-picker');wp_enqueue_script('wpie-map-picker');}if($has_venue){wp_enqueue_style('wpie-map-picker');wp_enqueue_script('wpie-venue-directory');}ob_start(); ?>
-        <?php if ($collapsible): ?><details class="wpie-form-disclosure" <?php echo $collapsed?'':'open'; ?>><summary><?php echo esc_html($heading !== '' ? $heading : __('Cadastrar evento', 'wp-ingresso-evento')); ?></summary><div class="wpie-form-disclosure-content"><?php if ($intro !== ''): ?><p class="wpie-builder-form-intro"><?php echo esc_html($intro); ?></p><?php endif; ?><?php else: ?><?php if ($heading !== '' || $intro !== ''): ?><div class="wpie-builder-form"><?php if ($show_heading && $heading !== ''): ?><h2 class="wpie-builder-form-title"><?php echo esc_html($heading); ?></h2><?php endif; ?><?php if ($intro !== ''): ?><p class="wpie-builder-form-intro"><?php echo esc_html($intro); ?></p><?php endif; ?><?php endif; ?>
-        <form class="wpie-submission" data-venue-ajax="<?php echo esc_url(admin_url('admin-ajax.php')); ?>" data-venue-nonce="<?php echo esc_attr(wp_create_nonce('wpie_venue_directory')); ?>" method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-        <input type="hidden" name="action" value="wpie_submit_event"><?php wp_nonce_field('wpie_submit_event','wpie_nonce'); ?>
-        <?php $section='';foreach($fields as $field):$key=$field['key'];$type=$field['type'];$label=$field['label'];$required=!empty($field['required']);if(($field['section']??'')!==$section){$section=(string)($field['section']??'');if($section!=='')echo '<h3>'.esc_html($section).'</h3>';}$name='wpie_fields['.$key.']';$options=preg_split('/\r?\n/',(string)($field['options']??'')); ?>
-        <p class="wpie-field wpie-field-<?php echo esc_attr($type); ?>"><?php if($type==='checkbox'): ?><label><input type="checkbox" name="<?php echo esc_attr($name); ?>" value="1" <?php echo $required?'required':''; ?>> <?php echo esc_html($label); ?></label>
-        <?php elseif($key==='venue' && $type==='text'): ?>
-            <label for="wpie-event-venue"><?php echo esc_html($label); ?><?php echo $required?' *':''; ?></label>
-            <div class="wpie-venue-control"><input id="wpie-event-venue" name="<?php echo esc_attr($name); ?>" type="text" maxlength="255" autocomplete="off" list="wpie-venue-suggestions" <?php echo $required?'required':''; ?>><datalist id="wpie-venue-suggestions"></datalist><button type="button" class="wpie-venue-save-toggle" aria-expanded="false">Salvar local</button></div>
-            <div class="wpie-venue-save-panel" hidden><label for="wpie-venue-address">Endereço do local</label><input id="wpie-venue-address" type="text" maxlength="255" placeholder="Endereço completo do local"><button type="button" class="wpie-venue-save">Salvar no banco de locais</button><p class="wpie-venue-feedback" role="status" aria-live="polite"></p></div>
-        <?php elseif($key==='address' && $type==='text'): ?>
-            <div class="wpie-address-picker"><label for="wpie-event-address"><?php echo esc_html($label); ?><?php echo $required?' *':''; ?></label>
-            <div class="wpie-address-control"><input id="wpie-event-address" name="<?php echo esc_attr($name); ?>" type="text" maxlength="255" <?php echo $required?'required':''; ?> autocomplete="street-address" value="">
-            <button type="button" class="wpie-map-open" aria-label="Selecionar endereço no mapa" title="Selecionar endereço no mapa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg><span>Mapa</span></button></div>
-            <dialog class="wpie-map-dialog" aria-labelledby="wpie-map-title"><div class="wpie-map-dialog-inner"><h3 id="wpie-map-title">Selecione o endereço no mapa</h3><p class="wpie-map-instructions">Pesquise um endereço ou local, escolha um resultado ou clique diretamente no mapa.</p><div class="wpie-map-search" role="search"><label class="screen-reader-text" for="wpie-map-search-input">Consultar endereço ou local</label><input id="wpie-map-search-input" class="wpie-map-search-input" type="search" placeholder="Digite rua, número, bairro, cidade ou local..." autocomplete="off"><button type="button" class="button button-primary wpie-map-search-submit">Consultar</button></div><div class="wpie-map-results" role="listbox" aria-label="Resultados da consulta" hidden></div><div class="wpie-map-canvas" role="application" aria-label="Mapa interativo para selecionar endereço"></div><div class="wpie-map-dialog-actions"><div class="wpie-map-status" role="status">Clique no mapa para selecionar o endereço.</div><div class="wpie-map-buttons"><button type="button" class="button wpie-map-locate">Minha localização</button><button type="button" class="button wpie-map-close">Fechar mapa</button></div></div></div></dialog></div>
-        <?php else: ?><label><?php echo esc_html($label); ?><?php echo $required?' *':''; ?>
-        <?php if($type==='textarea'): ?><textarea name="<?php echo esc_attr($name); ?>" rows="5" <?php echo $required?'required':''; ?>></textarea>
-        <?php elseif($type==='select'): ?><select name="<?php echo esc_attr($name); ?>" <?php echo $required?'required':''; ?>><option value="">Selecione</option><?php foreach($options as $option){$option=trim($option);if($option!=='')echo '<option value="'.esc_attr($option).'">'.esc_html($option).'</option>'; } ?></select>
-        <?php else: ?><input name="<?php echo esc_attr($name); ?>" type="<?php echo esc_attr($type); ?>" <?php echo $type==='file'?'accept="image/jpeg,image/png,image/webp"':''; ?> <?php echo $required?'required':''; ?> <?php echo in_array($type,['text','email','tel','url'],true)?'maxlength="255"':''; ?>><?php endif; ?></label><?php endif; ?></p>
-        <?php endforeach; ?><p><button type="submit"><?php esc_html_e('Enviar evento para cadastro','wp-ingresso-evento'); ?></button></p></form><?php if ($collapsible): ?></div></details><?php else: ?><?php if ($heading !== '' || $intro !== ''): ?></div><?php endif; ?><?php endif; ?><?php return (string)ob_get_clean();
+        $settings = get_option('wpie_settings', []);
+        if (empty($settings['submission_enabled']) || (isset($settings['form_enabled']) && empty($settings['form_enabled']))) {
+            return current_user_can('manage_options') ? '<p>O cadastro de eventos ou o formulário está desabilitado nas configurações do plugin.</p>' : '';
+        }
+
+        $fields = $this->get_form_fields();
+        $has_address = false;
+        $has_venue = false;
+        foreach ($fields as $configured_field) {
+            if (($configured_field['key'] ?? '') === 'address' && ($configured_field['type'] ?? '') === 'text') $has_address = true;
+            if (($configured_field['key'] ?? '') === 'venue' && ($configured_field['type'] ?? '') === 'text') $has_venue = true;
+        }
+        wp_enqueue_style('wpie-public');
+        if ($has_address || $has_venue) wp_enqueue_style('wpie-map-picker');
+        if ($has_address) wp_enqueue_script('wpie-map-picker');
+        if ($has_venue) wp_enqueue_script('wpie-venue-directory');
+
+        $html = '';
+        if ($collapsible) {
+            $html .= '<details class="wpie-form-disclosure"' . ($collapsed ? '' : ' open') . '><summary>' . esc_html($heading !== '' ? $heading : __('Cadastrar evento', 'wp-ingresso-evento')) . '</summary><div class="wpie-form-disclosure-content">';
+            if ($intro !== '') $html .= '<p class="wpie-builder-form-intro">' . esc_html($intro) . '</p>';
+        } elseif ($heading !== '' || $intro !== '') {
+            $html .= '<div class="wpie-builder-form">';
+            if ($show_heading && $heading !== '') $html .= '<h2 class="wpie-builder-form-title">' . esc_html($heading) . '</h2>';
+            if ($intro !== '') $html .= '<p class="wpie-builder-form-intro">' . esc_html($intro) . '</p>';
+        }
+
+        $html .= '<form class="wpie-submission" data-venue-ajax="' . esc_url(admin_url('admin-ajax.php')) . '" data-venue-nonce="' . esc_attr(wp_create_nonce('wpie_venue_directory')) . '" method="post" enctype="multipart/form-data" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        $html .= '<input type="hidden" name="action" value="wpie_submit_event">' . wp_nonce_field('wpie_submit_event', 'wpie_nonce', true, false);
+        $section = '';
+        foreach ($fields as $field) {
+            $key = $field['key'] ?? '';
+            $type = $field['type'] ?? 'text';
+            $label = $field['label'] ?? '';
+            $required = !empty($field['required']);
+            $name = 'wpie_fields[' . $key . ']';
+            if (($field['section'] ?? '') !== $section) {
+                $section = (string) ($field['section'] ?? '');
+                if ($section !== '') $html .= '<h3>' . esc_html($section) . '</h3>';
+            }
+            $html .= '<div class="wpie-field wpie-field-' . esc_attr($type) . '">';
+            if ($type === 'checkbox') {
+                $html .= '<label><input type="checkbox" name="' . esc_attr($name) . '" value="1"' . ($required ? ' required' : '') . '> ' . esc_html($label) . '</label>';
+            } elseif ($key === 'venue' && $type === 'text') {
+                $html .= '<label for="wpie-event-venue">' . esc_html($label) . ($required ? ' *' : '') . '</label>';
+                $html .= '<div class="wpie-venue-control"><input id="wpie-event-venue" name="' . esc_attr($name) . '" type="text" maxlength="255" autocomplete="off" list="wpie-venue-suggestions"' . ($required ? ' required' : '') . '><datalist id="wpie-venue-suggestions"></datalist><button type="button" class="wpie-venue-save-toggle" aria-expanded="false">Salvar local</button></div>';
+                $html .= '<div class="wpie-venue-save-panel" hidden><label for="wpie-venue-address">Endereço do local</label><input id="wpie-venue-address" type="text" maxlength="255" placeholder="Endereço completo do local"><button type="button" class="wpie-venue-save">Salvar no banco de locais</button><p class="wpie-venue-feedback" role="status" aria-live="polite"></p></div>';
+            } elseif ($key === 'address' && $type === 'text') {
+                $html .= '<div class="wpie-address-picker"><label for="wpie-event-address">' . esc_html($label) . ($required ? ' *' : '') . '</label>';
+                $html .= '<div class="wpie-address-control"><input id="wpie-event-address" name="' . esc_attr($name) . '" type="text" maxlength="255"' . ($required ? ' required' : '') . ' autocomplete="street-address" value=""><button type="button" class="wpie-map-open" aria-label="Selecionar endereço no mapa" title="Selecionar endereço no mapa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg><span>Mapa</span></button></div>';
+                $html .= '<dialog class="wpie-map-dialog" aria-labelledby="wpie-map-title"><div class="wpie-map-dialog-inner"><h3 id="wpie-map-title">Selecione o endereço no mapa</h3><p class="wpie-map-instructions">Pesquise um endereço ou local, escolha um resultado ou clique diretamente no mapa.</p><div class="wpie-map-search" role="search"><label class="screen-reader-text" for="wpie-map-search-input">Consultar endereço ou local</label><input id="wpie-map-search-input" class="wpie-map-search-input" type="search" placeholder="Digite rua, número, bairro, cidade ou local..." autocomplete="off"><button type="button" class="button button-primary wpie-map-search-submit">Consultar</button></div><div class="wpie-map-results" role="listbox" aria-label="Resultados da consulta" hidden></div><div class="wpie-map-canvas" role="application" aria-label="Mapa interativo para selecionar endereço"></div><div class="wpie-map-dialog-actions"><div class="wpie-map-status" role="status">Clique no mapa para selecionar o endereço.</div><div class="wpie-map-buttons"><button type="button" class="button wpie-map-locate">Minha localização</button><button type="button" class="button wpie-map-close">Fechar mapa</button></div></div></div></dialog></div>';
+            } else {
+                $html .= '<label>' . esc_html($label) . ($required ? ' *' : '');
+                if ($type === 'textarea') {
+                    $html .= '<textarea name="' . esc_attr($name) . '" rows="5"' . ($required ? ' required' : '') . '></textarea>';
+                } elseif ($type === 'select') {
+                    $html .= '<select name="' . esc_attr($name) . '"' . ($required ? ' required' : '') . '><option value="">Selecione</option>';
+                    $options = preg_split('/\\r?\\n/', (string) ($field['options'] ?? ''));
+                    foreach ($options as $option) {
+                        $option = trim($option);
+                        if ($option !== '') $html .= '<option value="' . esc_attr($option) . '">' . esc_html($option) . '</option>';
+                    }
+                    $html .= '</select>';
+                } else {
+                    $accept = $type === 'file' ? ' accept="image/jpeg,image/png,image/webp"' : '';
+                    $max = in_array($type, ['text','email','tel','url'], true) ? ' maxlength="255"' : '';
+                    $html .= '<input name="' . esc_attr($name) . '" type="' . esc_attr($type) . '"' . $accept . $max . ($required ? ' required' : '') . '>';
+                }
+                $html .= '</label>';
+            }
+            $html .= '</div>';
+        }
+        $html .= '<p><button type="submit">' . esc_html__('Enviar evento para cadastro', 'wp-ingresso-evento') . '</button></p></form>';
+        if ($collapsible) $html .= '</div></details>';
+        elseif ($heading !== '' || $intro !== '') $html .= '</div>';
+        return $html;
     }
+
     public function add_venue_meta_box(): void {
         add_meta_box('wpie_venue_address', __('Endereço do local', 'wp-ingresso-evento'), function($post) {
             wp_nonce_field('wpie_save_venue_meta', 'wpie_venue_meta_nonce');
