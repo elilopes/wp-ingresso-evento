@@ -331,6 +331,23 @@ final class WPIE_Commerce {
             if ($efi_qr) { echo '<img alt="' . esc_attr__('QR Code Pix Efí', 'wp-ingresso-evento') . '" src="' . esc_attr($efi_qr) . '" style="max-width:280px;height:auto">'; }
             echo '<textarea readonly rows="4" style="width:100%">' . esc_textarea($efi_payload) . '</textarea><p>' . esc_html__('O pagamento é recebido na conta Efí do organizador. A taxa da plataforma não é dividida automaticamente neste fluxo.', 'wp-ingresso-evento') . '</p></section>';
         }
+        $efi_of_order_id = absint($_GET['wpie_efi_of_order'] ?? 0);
+        if ($efi_of_order_id && (int)get_post_meta($efi_of_order_id, '_wpie_event_id', true) === $event_id &&
+            (int)get_post_field('post_author', $efi_of_order_id) === get_current_user_id() &&
+            get_post_meta($efi_of_order_id, '_wpie_payment_provider', true) === 'efi_open_finance') {
+            $efi_of_status = (string)get_post_meta($efi_of_order_id, '_wpie_order_status', true);
+            echo '<section class="wpie-manual-payment"><h2>' . esc_html__('Retorno do Open Finance — Efí Bank', 'wp-ingresso-evento') . '</h2>';
+            if ($efi_of_status === 'paid') {
+                echo '<p>' . esc_html__('Pagamento confirmado pela Efí. Seus ingressos estão disponíveis na área Meus ingressos.', 'wp-ingresso-evento') . '</p>';
+            } elseif ($efi_of_status === 'paid_after_expiry_review') {
+                echo '<p>' . esc_html__('A Efí confirmou o pagamento após a expiração da reserva. O pedido está em revisão e os ingressos ainda não foram emitidos. Entre em contato com a organização.', 'wp-ingresso-evento') . '</p>';
+            } elseif ($efi_of_status === 'failed') {
+                echo '<p>' . esc_html__('A instituição financeira recusou, cancelou ou expirou o pagamento. Nenhum ingresso foi emitido.', 'wp-ingresso-evento') . '</p>';
+            } else {
+                echo '<p>' . esc_html__('A autorização bancária foi recebida. Estamos aguardando a confirmação da Efí; não realize outro pagamento para este pedido.', 'wp-ingresso-evento') . '</p>';
+            }
+            echo '<p>' . esc_html(sprintf(__('Pedido #%d', 'wp-ingresso-evento'), $efi_of_order_id)) . '</p></section>';
+        }
         $openpix_order_id = absint($_GET['wpie_openpix_order'] ?? 0);
         if ($openpix_order_id && (int)get_post_meta($openpix_order_id,'_wpie_event_id',true)===$event_id && (int)get_post_field('post_author',$openpix_order_id)===get_current_user_id() && get_post_meta($openpix_order_id,'_wpie_payment_provider',true)==='openpix' && get_post_meta($openpix_order_id,'_wpie_order_status',true)==='pending') {
             $payload = (string)get_post_meta($openpix_order_id,'_wpie_openpix_brcode',true);
