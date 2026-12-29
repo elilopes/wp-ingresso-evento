@@ -1363,12 +1363,24 @@ final class WPIE_Commerce {
         $status=(int)($charge['status']['id']??0);
         $expected_merchant=(int)get_post_meta($order_id,'_wpie_wepayments_merchant_id',true);
         $actual_merchant=(int)($charge['merchant']['id']??0);
-        if ((string)($charge['invoice']??'')!==$invoice||$actual!==$expected||$paid<$expected||$status!==4||$expected_merchant<1||$actual_merchant!==$expected_merchant||(string)($charge['payment_method']??'')!=='pix') {
+        $currency=is_array($charge['currency']??null)?(string)($charge['currency']['code']??''):(string)($charge['currency']??'');
+        if ((int)($charge['id']??0)!==absint($payload['id'])||(string)($charge['invoice']??'')!==$invoice||$actual!==$expected||$paid<$expected||$status!==4||$currency!=='BRL'||$expected_merchant<1||$actual_merchant!==$expected_merchant||(string)($charge['payment_method']??'')!=='pix') {
             return new WP_REST_Response(['ok'=>true,'pending'=>true],200);
+        }
+        $order_status=(string)get_post_meta($order_id,'_wpie_order_status',true);
+        if ($order_status==='paid') { $this->ensure_tickets_issued($order_id); return new WP_REST_Response(['ok'=>true,'duplicate'=>true],200); }
+        if ($order_status!=='pending') {
+            update_post_meta($order_id,'_wpie_late_payment_id','wepayments:'.absint($charge['id']));
+            update_post_meta($order_id,'_wpie_order_status','paid_after_expiry_review');
+            update_post_meta($order_id,'_wpie_wepayments_status','credited_after_order_expiry');
+            wp_mail(get_option('admin_email'),__('Pagamento WEpayments após expiração - WP Ingresso Eventos','wp-ingresso-evento'),
+                sprintf(__('O pedido %1$d recebeu crédito WEpayments (%2$s) após a reserva expirar. Nenhum ingresso foi emitido; verifique o pagamento e providencie reembolso ou solução manual.','wp-ingresso-evento'),$order_id,absint($charge['id'])));
+            return new WP_REST_Response(['ok'=>true,'review_required'=>true],200);
         }
         update_post_meta($order_id,'_wpie_wepayments_charge_id',absint($charge['id']));
         update_post_meta($order_id,'_wpie_wepayments_credited_at',current_time('mysql',true));
         $this->mark_order_paid($order_id,(string)$charge['id']);
+        if (get_post_meta($order_id,'_wpie_order_status',true)!=='paid') { return new WP_REST_Response(['ok'=>false,'pending'=>true],409); }
         return new WP_REST_Response(['ok'=>true],200);
     }
 

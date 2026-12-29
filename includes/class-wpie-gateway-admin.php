@@ -108,17 +108,17 @@ final class WPIE_Gateway_Admin {
             $adapter = in_array($key, self::LIVE_ADAPTERS, true);
             echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][enabled]" value="1" ' . checked(!empty($p['enabled']), true, false) . ' ' . disabled(!$adapter, true, false) . '> Habilitar este gateway para novas vendas</label></p>';
             $ready = $adapter && !empty($p['enabled']) && !empty($p['commercial_approved']) && !empty($p['technical_approved']);
-            if ($key === 'wepayments') { $ready = $ready && !empty($p['multi_organizer_authorized']) && !empty($p['merchant_model_confirmed']) && !empty($p['wallet_settlement_confirmed']) && !empty($p['api_key']) && !empty($p['webhook_secret']); }
+            if ($key === 'wepayments') { $ready = $ready && !empty($p['multi_organizer_authorized']) && !empty($p['merchant_model_confirmed']) && !empty($p['wallet_settlement_confirmed']) && !empty($p['webhook_registered']) && !empty($p['api_key']) && !empty($p['webhook_secret']); }
             echo '<p><strong>' . ($adapter ? esc_html__('Adaptador de checkout presente no código', 'wp-ingresso-evento') : esc_html__('Adaptador de checkout ainda não implementado', 'wp-ingresso-evento')) . '</strong> — ';
             echo ($ready ? '<span style="color:green">Gateway habilitado no painel. Execute a homologação ponta a ponta antes de operar em produção.</span>' : '<span style="color:#996800">Não habilitado para vendas até cumprir os requisitos.</span>') . '</p>';
             echo '<p><label><input type="checkbox" disabled ' . checked($ready && $adapter, true, false) . '> Disponível no checkout (controle automático; não pode ser forçado manualmente)</label></p>';
             if ($key === 'wepayments') {
                 echo '<p class="description">' . esc_html__('API convencional separada de Open Finance: Payin Pix via POST /v2/payin/payments e Payout Pix via POST /v2/payout/transfers. merchant_id seleciona a conta da transação; não representa split.', 'wp-ingresso-evento') . '</p>';
-                foreach (['multi_organizer_authorized'=>'WEpayments autorizou formalmente operação multi-organizador/submerchants','merchant_model_confirmed'=>'Modelo de merchants/submerchants e titularidade das contas recebedoras confirmados','wallet_settlement_confirmed'=>'Titularidade das wallets e regras de liquidação/saque confirmadas','payout_authorized'=>'Payout autorizado contratualmente para repasses'] as $gate => $label) {
+                foreach (['multi_organizer_authorized'=>'WEpayments autorizou formalmente operação multi-organizador/submerchants','merchant_model_confirmed'=>'Modelo de merchants/submerchants e titularidade das contas recebedoras confirmados','wallet_settlement_confirmed'=>'Titularidade das wallets e regras de liquidação/saque confirmadas','webhook_registered'=>'Webhooks Payin e Payout registrados no painel/API WEpayments com segredo HMAC ativo','payout_authorized'=>'Payout autorizado contratualmente para repasses'] as $gate => $label) {
                     echo '<p><label><input type="checkbox" name="providers[wepayments][' . esc_attr($gate) . ']" value="1" ' . checked(!empty($p[$gate]), true, false) . '> ' . esc_html($label) . '</label></p>';
                 }
-                echo '<p class="description">' . esc_html__('Checkout bloqueado até confirmar autorização multi-organizador, modelo de merchants e liquidação das wallets, credenciais e homologação. Payout exige autorização específica. Sem split presumido.', 'wp-ingresso-evento') . '</p>';
-                echo '<p><strong>Webhook:</strong> <code>' . esc_html(rest_url('wpie/v1/wepayments-webhook')) . '</code></p>';
+                echo '<p class="description">' . esc_html__('Checkout bloqueado até confirmar autorização multi-organizador, modelo de merchants, liquidação das wallets e registro de webhooks HMAC Payin/Payout no parceiro, além de credenciais e homologação. Payout exige autorização específica. Sem split presumido.', 'wp-ingresso-evento') . '</p>';
+                echo '<p><strong>Webhook:</strong> <code>' . esc_html(rest_url('wpie/v1/wepayments-webhook')) . '</code><br><span class="description">Registre no painel/API WEpayments os eventos Payin e Payout para esta URL com segredo HMAC. A URL por transação é ignorada quando há webhook registrado. Só marque o controle após validar a entrega assinada.</span></p>';
             }
             echo '</div></details>';
         }
@@ -403,6 +403,7 @@ final class WPIE_Gateway_Admin {
                 'multi_organizer_authorized' => ($key === 'wepayments' && !empty($raw['multi_organizer_authorized'])) ? 1 : 0,
                 'merchant_model_confirmed' => ($key === 'wepayments' && !empty($raw['merchant_model_confirmed'])) ? 1 : 0,
                 'wallet_settlement_confirmed' => ($key === 'wepayments' && !empty($raw['wallet_settlement_confirmed'])) ? 1 : 0,
+                'webhook_registered' => ($key === 'wepayments' && !empty($raw['webhook_registered'])) ? 1 : 0,
                 'payout_authorized' => ($key === 'wepayments' && !empty($raw['payout_authorized'])) ? 1 : 0,
                 'environment' => (($raw['environment'] ?? '') === 'production') ? 'production' : 'sandbox',
             ];

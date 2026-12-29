@@ -268,3 +268,10 @@ O adaptador disponibiliza a operação explícita de Payout Pix via `POST /v2/pa
 **Bloqueios intencionais:** checkout permanece desabilitado até confirmação formal de autorização multi-organizador, modelo de merchants/submerchants, titularidade das wallets e regras de liquidação, além de credenciais, webhook e homologação. Cada organizador informa o Merchant ID aprovado em **Meus dados → Recebimentos**. `merchant_id` seleciona a conta da transação; não é split. A taxa de serviço não é considerada retida ou dividida automaticamente.
 
 Documentação: [WEpayments API](https://docs.wepayout.co/), [Create Charge](https://docs.wepayout.co/api-reference/cash-in/payin/create-charge), [Get Unique Charge](https://docs.wepayout.co/api-reference/cash-in/payin/get-unique-charge), [Payin Status Flow](https://docs.wepayout.co/cash-in/status-flow), [Create Transfer](https://docs.wepayout.co/api-reference/cash-out/payout/create-transfer), [Webhook Signature](https://docs.wepayout.co/concepts/webhooks).
+
+
+### WEpayments — pré-requisitos de webhook e conciliação (auditoria)
+
+A API distingue callbacks `notification_url` (assinatura legada por API Key) de webhooks registrados por evento com segredo HMAC. Para usar o HMAC-SHA256 recomendado, registre os eventos `payin` e `payout` para `/wp-json/wpie/v1/wepayments-webhook` na conta WEpayments e configure o mesmo segredo no plugin. Quando um webhook de conta está registrado, a WEpayments ignora a `notification_url` enviada em cada transação. O checkout agora exige a confirmação explícita desse registro, além da credencial e do segredo. Consulte [Webhook Signature](https://docs.wepayout.co/concepts/webhooks) e [Webhook Setup](https://docs.wepayout.co/api-reference/account/webhook/webhook-setup).
+
+A conciliação Payin agora também exige moeda BRL, ID de cobrança igual ao evento, invoice, merchant, valor e crédito integral em status 4. Eventos duplicados são idempotentes; créditos após expiração são encaminhados para revisão e não emitem ingressos. O Payout utiliza valor decimal na criação conforme contrato da API; a consulta retorna valor em centavos e status final Paid (3).

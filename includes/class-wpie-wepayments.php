@@ -8,7 +8,7 @@ final class WPIE_WEPayments {
     private static function settings():array{$all=get_option('wpie_gateway_admin',[]);return is_array($all['wepayments']??null)?$all['wepayments']:[];}
     private static function credential(string $field):string{return WPIE_Gateway_Admin::platform_credential('wepayments',$field);}
     private static function base():string{return (self::settings()['environment']??'sandbox')==='production'?self::PRODUCTION:self::SANDBOX;}
-    public static function configured():bool{$s=self::settings();return !empty($s['enabled'])&&!empty($s['commercial_approved'])&&!empty($s['technical_approved'])&&!empty($s['multi_organizer_authorized'])&&!empty($s['merchant_model_confirmed'])&&!empty($s['wallet_settlement_confirmed'])&&self::credential('api_key')!==''&&self::credential('webhook_secret')!=='';}
+    public static function configured():bool{$s=self::settings();return !empty($s['enabled'])&&!empty($s['commercial_approved'])&&!empty($s['technical_approved'])&&!empty($s['multi_organizer_authorized'])&&!empty($s['merchant_model_confirmed'])&&!empty($s['wallet_settlement_confirmed'])&&!empty($s['webhook_registered'])&&self::credential('api_key')!==''&&self::credential('webhook_secret')!=='';}
     private static function request(string $method,string $path,?array $body=null){
         if(self::credential('api_key')==='')return new WP_Error('wpie_wepayments_credentials',__('API Key WEpayments não configurada.','wp-ingresso-evento'));
         $args=['method'=>$method,'timeout'=>25,'redirection'=>0,'headers'=>['Authorization'=>'Bearer '.self::credential('api_key'),'Accept'=>'application/json']];
