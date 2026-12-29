@@ -145,13 +145,13 @@ final class WPIE_Plugin {
     }
     public function sanitize_settings($input): array {
         $input=is_array($input)?$input:[];
-        return ['submission_enabled'=>!empty($input['submission_enabled'])?1:0,'form_enabled'=>!isset($input['form_enabled'])||!empty($input['form_enabled'])?1:0,
+        return ['submission_enabled'=>!empty($input['submission_enabled'])?1:0,'form_enabled'=>!empty($input['form_enabled'])?1:0,
             'form_fields'=>$this->sanitize_form_fields($input['form_fields']??[]),'submission_mode'=>(($input['submission_mode']??'')==='publish')?'publish':'review',
             'service_fee_type'=>(($input['service_fee_type']??'percent')==='fixed')?'fixed':'percent','service_fee_value'=>max(0,min(100,(float)($input['service_fee_value']??0)))];
     }
     public function render_form_field_row(array $field): void {
         static $i=0; $name='wpie_settings[form_fields]['.$i++.']';
-        $types=['text'=>'Texto','textarea'=>'Texto longo','email'=>'E-mail','tel'=>'Telefone','url'=>'URL','date'=>'Data','time'=>'Hora','datetime-local'=>'Data e hora','number'=>'Número','select'=>'Lista de opções','checkbox'=>'Caixa de seleção','file'=>'Imagem/arquivo']; ?>
+        $types=['text'=>'Texto','textarea'=>'Texto longo','email'=>'E-mail','tel'=>'Telefone','url'=>'URL','date'=>'Data','time'=>'Hora','datetime-local'=>'Data e hora','number'=>'Número','select'=>'Lista de opções','checkbox'=>'Caixa de seleção','file'=>'Imagem']; ?>
         <tr><td><input data-name="section" name="<?php echo esc_attr($name); ?>[section]" value="<?php echo esc_attr($field['section']??''); ?>" placeholder="Seção"></td>
         <td><input data-name="key" name="<?php echo esc_attr($name); ?>[key]" value="<?php echo esc_attr($field['key']??''); ?>" placeholder="campo_personalizado"></td>
         <td><input data-name="label" name="<?php echo esc_attr($name); ?>[label]" value="<?php echo esc_attr($field['label']??''); ?>" required></td>
