@@ -14,20 +14,21 @@ class WPIE_Divi_Form_Module extends ET_Builder_Module {
             'heading' => ['label' => __('Título', 'wp-ingresso-evento'), 'type' => 'text', 'toggle_slug' => 'main_content'],
             'intro' => ['label' => __('Texto introdutório', 'wp-ingresso-evento'), 'type' => 'textarea', 'toggle_slug' => 'main_content'],
             'show_heading' => ['label' => __('Exibir título', 'wp-ingresso-evento'), 'type' => 'yes_no_button', 'options' => ['on' => __('Sim', 'wp-ingresso-evento'), 'off' => __('Não', 'wp-ingresso-evento')], 'default' => 'on', 'toggle_slug' => 'main_content'],
+            'show_form' => ['label' => __('Exibir formulário completo', 'wp-ingresso-evento'), 'type' => 'yes_no_button', 'options' => ['on' => __('Sim', 'wp-ingresso-evento'), 'off' => __('Não', 'wp-ingresso-evento')], 'default' => 'on', 'toggle_slug' => 'main_content'],
+            'collapsible' => ['label' => __('Formulário retrátil', 'wp-ingresso-evento'), 'type' => 'yes_no_button', 'options' => ['on' => __('Sim', 'wp-ingresso-evento'), 'off' => __('Não', 'wp-ingresso-evento')], 'default' => 'off', 'toggle_slug' => 'main_content'],
+            'collapsed' => ['label' => __('Iniciar recolhido', 'wp-ingresso-evento'), 'type' => 'yes_no_button', 'options' => ['on' => __('Sim', 'wp-ingresso-evento'), 'off' => __('Não', 'wp-ingresso-evento')], 'default' => 'off', 'toggle_slug' => 'main_content'],
         ];
     }
 
     public function render($attrs, $content = null, $render_slug = '') {
-        $heading = sanitize_text_field($this->props['heading'] ?? '');
-        $intro = sanitize_textarea_field($this->props['intro'] ?? '');
-        $html = '<div class="wpie-builder-form">';
-        if (($this->props['show_heading'] ?? 'on') === 'on' && $heading !== '') {
-            $html .= '<h2 class="wpie-builder-form-title">' . esc_html($heading) . '</h2>';
-        }
-        if ($intro !== '') {
-            $html .= '<p class="wpie-builder-form-intro">' . esc_html($intro) . '</p>';
-        }
-        $html .= do_shortcode('[wpie_cadastro_evento]') . '</div>';
-        return $html;
+        $shortcode = sprintf('[wpie_cadastro_evento heading="%s" intro="%s" show_heading="%s" show_form="%s" collapsible="%s" collapsed="%s"]',
+            esc_attr(sanitize_text_field($this->props['heading'] ?? '')),
+            esc_attr(sanitize_textarea_field($this->props['intro'] ?? '')),
+            ($this->props['show_heading'] ?? 'on') === 'on' ? 'yes' : 'no',
+            ($this->props['show_form'] ?? 'on') === 'on' ? 'yes' : 'no',
+            ($this->props['collapsible'] ?? 'off') === 'on' ? 'yes' : 'no',
+            ($this->props['collapsed'] ?? 'off') === 'on' ? 'yes' : 'no'
+        );
+        return do_shortcode($shortcode);
     }
 }
