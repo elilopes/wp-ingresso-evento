@@ -185,9 +185,9 @@ final class WPIE_Gateway_Admin {
             ],
             'trio' => [
                 'name' => 'Trio',
-                'note' => 'A Trio publica API REST V2, sandbox, webhooks HMAC, Checkout SDK PayIn e onboarding de organizações distribuidoras, além de recebíveis e split. Há uma divergência que precisa ser confirmada antes do adaptador: o guia do Checkout SDK PayIn exige receiver.virtual_account_id, enquanto a API V2 declara que não há endpoints de virtual accounts e o onboarding V2 retorna bank_account_id. Exigir da Trio confirmação escrita do fluxo SDK compatível com V2, habilitação do canal de distribuição, acesso por Trio-Target-Org-Id, mapeamento de conta recebedora por organizador, split/fee, sandbox e webhook. A API de pagamentos é documentada, mas o checkout deste plugin ainda não está integrado.',
-                'url' => 'https://finsidersbrasil.com.br/economia-open/klavi-trio-e-wepayout-recebem-sinal-verde-para-operar-como-itp-no-open-finance/',
-                'base' => '',
+                'note' => 'Adaptador Pix cash-in V2 implementado. Configure Basic Auth, bank_account_id operacional da plataforma, notification_secret e notification_key. Contrato e autorização para split multi-organizador continuam obrigatórios. O organizador cadastra chave Pix, nome e CPF/CNPJ em Meus dados → Recebimentos; o plugin registra o recebedor e direciona a parcela do ingresso via split fixo. A taxa da plataforma permanece na conta operacional. Homologue no sandbox antes de liberar produção.',
+                'url' => 'https://docs.trio.com.br/v2/guides/receivables/cash-in',
+                'base' => 'https://api.sandbox.trio.com.br',
             ],
         ];
         $saved = get_option('wpie_open_finance_partners', []);
@@ -226,20 +226,20 @@ final class WPIE_Gateway_Admin {
                 echo '<p><label>Client ID / identificador OAuth<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($p['client_id']) ? 'Credencial salva — deixe vazio para manter' : 'Informado pelo parceiro') . '"></label></p>';
                 echo '<p><label>Client Secret / segredo OAuth<br><input class="regular-text" type="password" autocomplete="new-password" name="client_secret" value="" placeholder="' . esc_attr(!empty($p['client_secret']) ? 'Credencial salva — deixe vazio para manter' : 'Informado pelo parceiro') . '"></label></p>';
             }
-            foreach (['api_key'=>'API Key / Access Token','webhook_secret'=>'Segredo de assinatura do webhook','account_id'=>'ID da conta / recebedor / merchant','tenant_id'=>'ID do tenant / aplicação'] as $field=>$label) {
+            foreach (['api_key'=>'API Key / Access Token','webhook_secret'=>'Segredo do webhook (notification_secret)','notification_key'=>'Chave HMAC do webhook (notification_key)','account_id'=>($key === 'trio' ? 'Trio bank_account_id da conta operacional' : 'ID da conta / recebedor / merchant'),'tenant_id'=>'ID do tenant / aplicação'] as $field=>$label) {
                 echo '<p><label>' . esc_html($label) . '<br><input class="regular-text" type="password" autocomplete="new-password" name="' . esc_attr($field) . '" value="" placeholder="' . esc_attr(!empty($p[$field]) ? 'Dado salvo — deixe vazio para manter' : 'Informado pelo parceiro, se aplicável') . '"></label></p>';
             }
             echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($p['contracted']), true, false) . '> Contrato comercial / onboarding aprovado</label></p>';
             if ($key === 'klavi') { echo '<p><label><input type="checkbox" name="sub_initiation_authorized" value="1" ' . checked(!empty($p['sub_initiation_authorized']), true, false) . '> Autorização formal da Klavi para intermediação/subiniciação ou white-label neste marketplace, com escopo e recebedores documentados</label></p><p class="description">Exige autorização escrita emitida pela Klavi para o modelo multi-organizador do WP Ingresso Eventos. O registro não representa homologação técnica nem habilita checkout: o adaptador ainda não foi implementado.</p>'; }
             if ($key === 'iniciador') { echo '<p><label><input type="checkbox" name="white_label_authorized" value="1" ' . checked(!empty($p['white_label_authorized']), true, false) . '> Contrato e autorização white-label para marketplace multi-organizador confirmados pelo Iniciador</label></p>'; }
-            if ($key === 'trio') { echo '<p><label><input type="checkbox" name="distribution_channel_approved" value="1" ' . checked(!empty($p['distribution_channel_approved']), true, false) . '> Canal de distribuição habilitado pela Trio e acesso às organizações recebedoras confirmado</label></p>'; }
+            if ($key === 'trio') { echo '<p><label><input type="checkbox" name="distribution_channel_approved" value="1" ' . checked(!empty($p['distribution_channel_approved']), true, false) . '> Contrato e autorização da Trio para split multi-organizador aprovados</label></p><p class="description">Não marque sem autorização comercial expressa para este marketplace.</p>'; }
             echo '<p><label><input type="checkbox" name="technical_reviewed" value="1" ' . checked(!empty($p['technical_reviewed']), true, false) . '> Credenciais e documentação recebidas e revisadas</label></p>';
             echo '<p><label><input type="checkbox" name="configuration_enabled" value="1" ' . checked(!empty($p['configuration_enabled']), true, false) . '> Permitir uso deste parceiro no checkout após cumprir todos os requisitos</label></p>';
             $adapter_ready = ($key === 'efi_bank' && class_exists('WPIE_Efi_Open_Finance'));
             echo '<p><strong>Estado da integração:</strong> ' . ($adapter_ready ? '<span style="color:#996800">Adaptador implementado; aguardando credenciais válidas, contrato, configuração e homologação real.</span>' : '<span style="color:#996800">Configuração administrativa disponível; adaptador de checkout ainda não implementado/homologado.</span>') . '</p>';
             if ($key === 'klavi') { echo '<p><strong>Requisito específico Klavi:</strong> ' . esc_html(!empty($p['sub_initiation_authorized']) ? 'Autorização formal registrada no painel; ainda depende de validação documental e de adaptador/homologação.' : 'Bloqueio contratual: autorização formal para subiniciação/white-label ainda não registrada.') . '</p>'; }
             if ($key === 'iniciador') { echo '<p><strong>Requisito específico Iniciador:</strong> ' . esc_html(!empty($p['white_label_authorized']) ? 'Autorização white-label registrada; falta validar documentação de API, implementação e homologação.' : 'Aguardando contrato e autorização white-label para marketplace.') . '</p>'; }
-            if ($key === 'trio') { echo '<p><strong>Requisito específico Trio:</strong> ' . esc_html(!empty($p['distribution_channel_approved']) ? 'Canal de distribuição registrado; falta confirmar o fluxo SDK/V2, implementar e homologar.' : 'Aguardando habilitação formal do canal de distribuição e confirmação do fluxo SDK/V2.') . '</p>'; }
+            if ($key === 'trio') { echo '<p><strong>Requisito específico Trio:</strong> ' . esc_html(!empty($p['distribution_channel_approved']) ? 'Autorização registrada; ainda exige credenciais, webhook, conta operacional e homologação.' : 'Checkout bloqueado até registrar contrato e autorização do split multi-organizador.') . '</p><p>Webhook: <code>' . esc_html(rest_url('wpie/v1/trio-webhook')) . '</code></p>'; }
             if ($key === 'efi_bank') { echo '<p>URL de retorno: <code>' . esc_html(rest_url('wpie/v1/efi-of-return')) . '</code><br>Webhook HMAC: <code>' . esc_html(rest_url('wpie/v1/efi-of-webhook')) . '</code></p>'; }
             submit_button('Salvar configuração ' . $partner['name']);
             echo '</form></div></details>';
@@ -265,7 +265,7 @@ final class WPIE_Gateway_Admin {
             'technical_reviewed' => !empty($_POST['technical_reviewed']) ? 1 : 0,
             'configuration_enabled' => !empty($_POST['configuration_enabled']) ? 1 : 0,
         ];
-        $secret_fields = ['client_id','client_secret','api_key','webhook_secret','account_id','tenant_id','certificate','private_key','certificate_password'];
+        $secret_fields = ['client_id','client_secret','api_key','webhook_secret','notification_key','account_id','tenant_id','certificate','private_key','certificate_password'];
         foreach ($secret_fields as $field) {
             $raw = (string)wp_unslash($_POST[$field] ?? '');
             $value = trim(in_array($field, ['certificate','private_key'], true) ? sanitize_textarea_field($raw) : sanitize_text_field($raw));
@@ -356,10 +356,11 @@ final class WPIE_Gateway_Admin {
             if ($key === 'efi') { $fields = ['efi_client_id'=>'Efí Client ID','efi_client_secret'=>'Efí Client Secret','efi_pix_key'=>'Chave Pix cadastrada na conta Efí','efi_certificate'=>'Certificado PEM completo (incluindo chave privada)','efi_certificate_password'=>'Senha do certificado PEM (se houver)']; }
             if ($key === 'openpix') { $fields = ['openpix_app_id'=>'OpenPix App ID / API Key','openpix_webhook_secret'=>'Segredo de autorização do webhook OpenPix']; }
             if ($key === 'celcoin_itp') { $fields = ['itp_cpf_cnpj'=>'CPF/CNPJ do recebedor', 'itp_name'=>'Nome do titular da conta', 'itp_pix_key'=>'Chave Pix do recebedor', 'itp_account_type'=>'Tipo de conta (CACC/SVGS/TRAN)', 'itp_ispb'=>'ISPB (8 dígitos)', 'itp_issuer'=>'Agência', 'itp_account_number'=>'Número da conta com dígito']; }
-            if ($key === 'efi_open_finance') { $fields = ['efi_of_pix_key'=>'Chave Pix do organizador (favorecido)', 'efi_of_name'=>'Nome do titular da chave Pix', 'efi_of_document'=>'CPF/CNPJ do titular']; }
+            if ($key === 'efi_open_finance') { $fields = ['efi_of_pix_key'=>'Chave Pix do organizador (favorecido)', 'efi_of_name'=>'Nome do titular da chave Pix', 'efi_of_document'=>'CPF/CNPJ do titular'];
+            if ($key === 'trio') { $fields = ['trio_pix_key'=>'Chave Pix do organizador para split Trio','trio_pix_name'=>'Nome do titular da chave Pix','trio_pix_document'=>'CPF/CNPJ do titular']; } }
             foreach ($fields as $field => $label) {
                 $field_value = (string)($profile[$field] ?? '');
-                $is_secret = in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password','efi_of_pix_key','efi_of_name','efi_of_document','openpix_app_id','openpix_webhook_secret'], true);
+                $is_secret = in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password','efi_of_pix_key','efi_of_name','efi_of_document','trio_pix_key','trio_pix_name','trio_pix_document','openpix_app_id','openpix_webhook_secret'], true);
                 if (($key === 'celcoin_itp' && strpos($field, 'itp_') === 0) || $is_secret || in_array($field, ['picpay_client_id','infinitepay_handle'], true)) {
                     if ($field_value !== '') { $field_value = WPIE_Celcoin_ITP::decrypt($field_value); }
                 }
@@ -396,6 +397,7 @@ final class WPIE_Gateway_Admin {
                 'paypal'=>['paypal_client_id'=>'PayPal REST Client ID','paypal_client_secret'=>'PayPal REST Secret','paypal_webhook_id'=>'PayPal Webhook ID'],
                 'efi'=>['efi_client_id'=>'Efí Client ID','efi_client_secret'=>'Efí Client Secret','efi_pix_key'=>'Chave Pix Efí','efi_certificate'=>'Certificado PEM completo','efi_certificate_password'=>'Senha do certificado'],
                 'efi_open_finance'=>['efi_of_pix_key'=>'Chave Pix do organizador','efi_of_name'=>'Nome do titular','efi_of_document'=>'CPF/CNPJ do titular'],
+                'trio'=>['trio_pix_key'=>'Chave Pix do organizador (Trio split)','trio_pix_name'=>'Nome do titular','trio_pix_document'=>'CPF/CNPJ do titular'],
                 'openpix'=>['openpix_app_id'=>'OpenPix App ID / API Key','openpix_webhook_secret'=>'Segredo do webhook OpenPix'],
             ] as $event_provider_key=>$event_fields) {
                 $html .= '<fieldset><legend>' . esc_html(self::PROVIDERS[$event_provider_key]) . '</legend>';
@@ -453,6 +455,7 @@ final class WPIE_Gateway_Admin {
                 'paypal'=>['paypal_client_id','paypal_client_secret','paypal_webhook_id'],
                 'efi'=>['efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password'],
                 'efi_open_finance'=>['efi_of_pix_key','efi_of_name','efi_of_document'],
+                'trio'=>['trio_pix_key','trio_pix_name','trio_pix_document'],
                 'openpix'=>['openpix_app_id','openpix_webhook_secret'],
             ] as $event_provider_key=>$event_fields) {
                 foreach ($event_fields as $event_field) {

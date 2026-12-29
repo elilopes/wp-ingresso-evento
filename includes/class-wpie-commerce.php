@@ -286,7 +286,15 @@ final class WPIE_Commerce {
                 } else {
                     echo '<br><label><input type="radio" disabled> ' . esc_html__('Open Finance Efí indisponível: não foi possível carregar a lista de instituições pagadoras.', 'wp-ingresso-evento') . '</label>';
                 }
-            } elseif ($checkout_provider === 'efi_open_finance') {
+            } elseif ($checkout_provider === 'trio') {
+                $trio_profile = is_array($receiver_profiles) ? (array)($receiver_profiles['trio'] ?? []) : [];
+                foreach (['trio_pix_key','trio_pix_name','trio_pix_document'] as $field) { $trio_profile[$field] = WPIE_Celcoin_ITP::decrypt((string)($trio_profile[$field] ?? '')); }
+                if (class_exists('WPIE_Trio') && WPIE_Trio::configured() && !empty($trio_profile['trio_pix_key']) && !empty($trio_profile['trio_pix_name']) && !empty($trio_profile['trio_pix_document'])) {
+                    $provider_method_available = true;
+                    echo '<br><label><input type="radio" name="payment_method" value="trio" checked> ' . esc_html__('Trio — Pix com split automático', 'wp-ingresso-evento') . '</label><p class="description">' . esc_html__('A cobrança Pix é criada pela API Trio V2. A parcela do ingresso é direcionada ao organizador via split; a taxa da plataforma permanece na conta operacional. A confirmação depende de webhook HMAC e conciliação.', 'wp-ingresso-evento') . '</p>';
+                } else { echo '<br><label><input type="radio" disabled> ' . esc_html__('Trio indisponível: conclua credenciamento, autorização de split e dados Pix do organizador.', 'wp-ingresso-evento') . '</label>'; }
+            }
+            if ($checkout_provider === 'efi_open_finance') {
                 echo '<br><label><input type="radio" disabled> ' . esc_html__('Open Finance Efí indisponível até concluir o credenciamento da plataforma e cadastrar a chave Pix do organizador.', 'wp-ingresso-evento') . '</label>';
             }
             $gateway_admin = get_option('wpie_gateway_admin', []);
@@ -391,7 +399,7 @@ final class WPIE_Commerce {
         $event = get_post($event_id);
         if (!$event || $event->post_type !== 'wpie_event' || $event->post_status !== 'publish') { wp_die(esc_html__('Evento indisponível.', 'wp-ingresso-evento'), 404); }
         $payment_method = sanitize_key(wp_unslash($_POST['payment_method'] ?? 'mercadopago'));
-        if (!in_array($payment_method, ['mercadopago','pix_manual','celcoin_itp','efi_open_finance','picpay','infinitepay','stone','paypal','efi','openpix'], true)) { $payment_method = 'mercadopago'; }
+        if (!in_array($payment_method, ['mercadopago','pix_manual','celcoin_itp','efi_open_finance','trio','picpay','infinitepay','stone','paypal','efi','openpix'], true)) { $payment_method = 'mercadopago'; }
         $receiver_provider = (string)get_post_meta($event_id, '_wpie_receiver_provider', true);
         if ($receiver_provider === '' || $receiver_provider === 'inherit') { $receiver_provider = (string)get_user_meta((int)$event->post_author, '_wpie_receiver_provider', true); }
         if ($receiver_provider === '') { $receiver_provider = 'mercadopago'; }
@@ -400,6 +408,7 @@ final class WPIE_Commerce {
         if ($payment_method === 'efi' && !WPIE_Efi_Pix::configured((int)$event->post_author, $event_id)) { wp_die(esc_html__('Efí Pix ainda não está configurada e aprovada para este organizador.', 'wp-ingresso-evento'), 409); }
         if ($payment_method === 'openpix' && !WPIE_OpenPix::configured((int)$event->post_author, $event_id)) { wp_die(esc_html__('OpenPix/Woovi ainda não está configurada e aprovada para este organizador.', 'wp-ingresso-evento'), 409); }
         if ($payment_method === 'celcoin_itp' && (!class_exists('WPIE_Celcoin_ITP') || !WPIE_Celcoin_ITP::configured())) { wp_die(esc_html__('Open Finance via Celcoin ainda não está credenciado e habilitado pelo administrador.', 'wp-ingresso-evento'), 409); }
+        if ($payment_method === 'trio' && (!class_exists('WPIE_Trio') || !WPIE_Trio::configured())) { wp_die(esc_html__('Trio ainda não está credenciada, autorizada para split multi-organizador ou configurada pelo administrador.', 'wp-ingresso-evento'), 409); }
         if ($payment_method === 'efi_open_finance' && (!class_exists('WPIE_Efi_Open_Finance') || !WPIE_Efi_Open_Finance::configured())) { wp_die(esc_html__('Open Finance via Efí ainda não está credenciado e habilitado pelo administrador.', 'wp-ingresso-evento'), 409); }
         $gateway_admin = get_option('wpie_gateway_admin', []);
         if ($payment_method === 'mercadopago' && is_array($gateway_admin) && !empty($gateway_admin['mercadopago']) &&
@@ -527,6 +536,16 @@ final class WPIE_Commerce {
             }
             update_post_meta($order_id, '_wpie_celcoin_distribution_status', $fee_total > 0 ? 'platform_fee_receivable_not_split' : 'no_platform_fee');
             wp_redirect($itp_url); exit;
+        }
+        if ($payment_method === 'trio') {
+            $profiles = get_user_meta((int)$event->post_author, '_wpie_receiver_profiles', true); $receiver = is_array($profiles) ? (array)($profiles['trio'] ?? []) : [];
+            $event_profiles = get_post_meta($event_id, '_wpie_receiver_profiles', true);
+            if (is_array($event_profiles) && is_array($event_profiles['trio'] ?? null)) { $receiver = array_merge($receiver, array_filter($event_profiles['trio'], static fn($value) => $value !== '' && $value !== null)); }
+            foreach (['trio_pix_key','trio_pix_name','trio_pix_document'] as $field) { $receiver[$field] = WPIE_Celcoin_ITP::decrypt((string)($receiver[$field] ?? '')); }
+            $charge = WPIE_Trio::create_charge($order_id, $receiver, $face_total, $face_total + $fee_total);
+            if (is_wp_error($charge)) { $this->release_inventory($event_id, $items); if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id, $discount_code_key, $discounted_quantity); } update_post_meta($order_id, '_wpie_order_status', 'failed'); wp_die(esc_html($charge->get_error_message()), 502); }
+            update_post_meta($order_id, '_wpie_trio_distribution_status', $fee_total > 0 ? 'organizer_split_platform_fee_retained' : 'organizer_split_no_platform_fee');
+            wp_safe_redirect(add_query_arg('wpie_trio_order', $order_id, get_permalink($event_id))); exit;
         }
         if ($payment_method === 'efi_open_finance') {
             $profiles = get_user_meta((int)$event->post_author, '_wpie_receiver_profiles', true);
@@ -993,6 +1012,7 @@ final class WPIE_Commerce {
         register_rest_route('wpie/v1','/efi-webhook',['methods'=>'POST','callback'=>[$this,'efi_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/efi-of-return',['methods'=>'GET','callback'=>['WPIE_Efi_Open_Finance','callback'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/efi-of-webhook',['methods'=>'POST','callback'=>['WPIE_Efi_Open_Finance','webhook'],'permission_callback'=>'__return_true']);
+        register_rest_route('wpie/v1','/trio-webhook',['methods'=>'POST','callback'=>[$this,'trio_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/openpix-webhook',['methods'=>'POST','callback'=>[$this,'openpix_webhook'],'permission_callback'=>'__return_true']);
         register_rest_route('wpie/v1','/check-in',['methods'=>'POST','callback'=>[$this,'check_in'],'permission_callback'=>function(){return is_user_logged_in() && (current_user_can('manage_options') || current_user_can('edit_others_posts'));},'args'=>[
             'serial'=>['required'=>true,'type'=>'string'],'key'=>['required'=>true,'type'=>'string']
@@ -1205,6 +1225,27 @@ final class WPIE_Commerce {
         $discount_key = (string)get_post_meta($order_id, '_wpie_discount_code_key', true);
         if ($discount_quantity > 0 && $discount_key !== '') { $this->release_discount_inventory($event_id, $discount_key, $discount_quantity); }
         update_post_meta($order_id, '_wpie_efi_of_failure_reason', sanitize_key($reason));
+    }
+
+    public function trio_webhook(WP_REST_Request $request) {
+        $raw=(string)$request->get_body(); $key=WPIE_Trio::webhook_key(); $secret=WPIE_Trio::webhook_secret();
+        $signature=strtoupper((string)$request->get_header('x-webhook-signature')); $provided=(string)$request->get_header('x-webhook-secret');
+        if(!$key||!$secret||!hash_equals($secret,$provided))return new WP_Error('wpie_trio_webhook_auth','Autenticação do webhook Trio inválida.',['status'=>401]);
+        if(!$signature||!hash_equals(strtoupper(hash_hmac('sha256',$raw,$key)),$signature))return new WP_Error('wpie_trio_webhook_signature','Assinatura HMAC Trio inválida.',['status'=>401]);
+        $body=json_decode($raw,true); if(!is_array($body)||($body['category']??'')!=='in_document'||($body['type']??'')!=='settled')return rest_ensure_response(['received'=>true,'ignored'=>true]);
+        $data=is_array($body['data']??null)?$body['data']:[]; $external=sanitize_text_field((string)($data['external_id']??''));
+        if(!$external)return new WP_Error('wpie_trio_missing_external','Webhook Trio sem external_id.',['status'=>400]);
+        $orders=get_posts(['post_type'=>self::ORDER_TYPE,'post_status'=>'publish','numberposts'=>1,'fields'=>'ids','meta_key'=>'_wpie_trio_external_id','meta_value'=>$external]);
+        if(!$orders)return rest_ensure_response(['received'=>true,'unmatched'=>true]); $order=(int)$orders[0];
+        if(get_post_meta($order,'_wpie_payment_provider',true)!=='trio')return new WP_Error('wpie_trio_provider_mismatch','Pedido não pertence à Trio.',['status'=>409]);
+        $qr=(string)get_post_meta($order,'_wpie_trio_qrcode_id',true); $reference=(string)($data['reference_id']??$data['ref_id']??($data['reference']['id']??''));
+        $account=(string)get_post_meta($order,'_wpie_trio_bank_account_id',true); $actual=(int)($data['amount']['amount']??0); $expected=(int)get_post_meta($order,'_wpie_total_cents',true);
+        if(!$qr||$reference!==$qr||(string)($data['bank_account_id']??'')!==$account||$actual!==$expected||($data['document_type']??'pix')!=='pix') { update_post_meta($order,'_wpie_trio_reconciliation_error','reference_account_amount_or_type_mismatch'); return new WP_Error('wpie_trio_reconciliation_failed','Recebimento Trio não corresponde ao QR Code, conta ou valor do pedido.',['status'=>409]); }
+        $state=(string)get_post_meta($order,'_wpie_order_status',true); if($state==='paid'){$this->ensure_tickets_issued($order);return rest_ensure_response(['received'=>true,'duplicate'=>true]);}
+        if($state!=='pending'){update_post_meta($order,'_wpie_late_payment_id','trio:'.sanitize_text_field((string)($data['id']??'')));update_post_meta($order,'_wpie_order_status','paid_after_expiry_review');wp_mail(get_option('admin_email'),__('Pagamento Trio após expiração - WP Ingresso Eventos','wp-ingresso-evento'),sprintf(__('O pedido %d recebeu Pix liquidado após expiração. Nenhum ingresso foi emitido; verifique e providencie reembolso ou solução manual.','wp-ingresso-evento'),$order));return rest_ensure_response(['received'=>true,'late_payment'=>true]);}
+        $document=sanitize_text_field((string)($data['id']??''));if(!$document)return new WP_Error('wpie_trio_missing_document','Webhook sem ID do documento liquidado.',['status'=>400]);
+        $this->mark_order_paid($order,'trio:'.$document);if(get_post_meta($order,'_wpie_order_status',true)==='paid')update_post_meta($order,'_wpie_trio_document_id',$document);
+        return rest_ensure_response(['received'=>true,'paid'=>get_post_meta($order,'_wpie_order_status',true)==='paid']);
     }
 
     public function openpix_webhook(WP_REST_Request $request) {
