@@ -1124,6 +1124,72 @@ final class WPIE_Commerce {
         return rest_ensure_response(['received'=>true,'processed'=>$processed]);
     }
 
+    public function poll_efi_of_order($order_id): void {
+        $order_id = absint($order_id);
+        if (!$order_id || get_post_meta($order_id, '_wpie_payment_provider', true) !== 'efi_open_finance') { return; }
+        $order_status = (string)get_post_meta($order_id, '_wpie_order_status', true);
+        if (!in_array($order_status, ['pending','expired'], true)) { return; }
+        $detail = WPIE_Efi_Open_Finance::payments_for_order($order_id);
+        if (is_wp_error($detail)) {
+            $attempts = (int)get_post_meta($order_id, '_wpie_efi_of_poll_attempts', true) + 1;
+            update_post_meta($order_id, '_wpie_efi_of_poll_attempts', $attempts);
+            if ($attempts < 24) { wp_schedule_single_event(time() + min(60, 5 + $attempts * 3), 'wpie_efi_of_poll_order', [$order_id]); }
+            return;
+        }
+        $order_status = (string)get_post_meta($order_id, '_wpie_order_status', true);
+        if (!in_array($order_status, ['pending','expired'], true)) { return; }
+        $payment_id = (string)get_post_meta($order_id, '_wpie_efi_of_payment_id', true);
+        $own_id = (string)get_post_meta($order_id, '_wpie_efi_of_id_proprio', true);
+        $expected = (int)get_post_meta($order_id, '_wpie_total_cents', true);
+        $actual = (int)round(((float)($detail['valor'] ?? 0)) * 100);
+        if ((string)($detail['identificadorPagamento'] ?? '') !== $payment_id ||
+            (string)($detail['idProprio'] ?? '') !== $own_id || $actual !== $expected) {
+            update_post_meta($order_id, '_wpie_efi_of_reconciliation_error', 'payment_identifier_own_id_or_amount_mismatch');
+            return;
+        }
+        $status = strtolower((string)($detail['status'] ?? ''));
+        update_post_meta($order_id, '_wpie_efi_of_payment_status', sanitize_key($status ?: 'unknown'));
+        if ($status === 'aceito') {
+            $end_to_end = sanitize_text_field((string)($detail['endToEndId'] ?? $payment_id));
+            if ($order_status === 'expired') {
+                global $wpdb;
+                $claimed = $wpdb->update($wpdb->postmeta, ['meta_value'=>'paid_after_expiry_review'], ['post_id'=>$order_id,'meta_key'=>'_wpie_order_status','meta_value'=>'expired'], ['%s'], ['%d','%s','%s']);
+                if ($claimed === 1) {
+                    update_post_meta($order_id, '_wpie_late_payment_id', 'efi-open-finance:' . $end_to_end);
+                    update_post_meta($order_id, '_wpie_efi_of_settled_at', current_time('mysql', true));
+                    wp_mail(get_option('admin_email'), __('Pagamento Efí Open Finance após expiração - WP Ingresso Eventos', 'wp-ingresso-evento'),
+                        sprintf(__('O pedido %1$d foi aceito pela Efí Open Finance após a reserva expirar. Nenhum ingresso foi emitido; confira a liquidação e providencie reembolso ou solução manual.', 'wp-ingresso-evento'), $order_id));
+                }
+                return;
+            }
+            $this->mark_order_paid($order_id, 'efi-open-finance:' . $end_to_end);
+            if (get_post_meta($order_id, '_wpie_order_status', true) === 'paid') {
+                update_post_meta($order_id, '_wpie_efi_of_settled_at', current_time('mysql', true));
+            }
+            return;
+        }
+        if (in_array($status, ['rejeitado','cancelado','expirado','erro'], true) && $order_status === 'pending') {
+            $this->fail_efi_of_order($order_id, $status);
+            return;
+        }
+        $attempts = (int)get_post_meta($order_id, '_wpie_efi_of_poll_attempts', true) + 1;
+        update_post_meta($order_id, '_wpie_efi_of_poll_attempts', $attempts);
+        if ($attempts < 24) { wp_schedule_single_event(time() + min(60, 5 + $attempts * 3), 'wpie_efi_of_poll_order', [$order_id]); }
+    }
+
+    private function fail_efi_of_order(int $order_id, string $reason): void {
+        global $wpdb;
+        $claimed = $wpdb->update($wpdb->postmeta, ['meta_value'=>'failed'], ['post_id'=>$order_id,'meta_key'=>'_wpie_order_status','meta_value'=>'pending'], ['%s'], ['%d','%s','%s']);
+        if ($claimed !== 1) { return; }
+        $event_id = (int)get_post_meta($order_id, '_wpie_event_id', true);
+        $items = (array)get_post_meta($order_id, '_wpie_items', true);
+        $this->release_inventory($event_id, $items);
+        $discount_quantity = (int)get_post_meta($order_id, '_wpie_discount_quantity', true);
+        $discount_key = (string)get_post_meta($order_id, '_wpie_discount_code_key', true);
+        if ($discount_quantity > 0 && $discount_key !== '') { $this->release_discount_inventory($event_id, $discount_key, $discount_quantity); }
+        update_post_meta($order_id, '_wpie_efi_of_failure_reason', sanitize_key($reason));
+    }
+
     public function openpix_webhook(WP_REST_Request $request) {
         $body = $request->get_json_params();
         $charge = is_array($body['charge'] ?? null) ? $body['charge'] : [];
