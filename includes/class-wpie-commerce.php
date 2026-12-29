@@ -445,7 +445,7 @@ final class WPIE_Commerce {
         global $wpdb;
         $reservation_table = $wpdb->prefix . 'wpie_table_reservations';
         $table_states = $wpdb->get_results($wpdb->prepare(
-            "SELECT table_number,status,expires_at FROM {$reservation_table} WHERE event_id=%d AND (status='sold' OR (status IN ('reserved','confirming') AND expires_at>=%d))",
+            "SELECT table_number,status,expires_at FROM {$reservation_table} WHERE event_id=%d AND (status='sold' OR status='confirming' OR (status='reserved' AND expires_at>=%d))",
             $event_id, time()
         ), ARRAY_A);
         $unavailable_tables = [];
@@ -996,11 +996,11 @@ final class WPIE_Commerce {
                 "INSERT INTO {$table} (event_id,table_number,order_id,status,expires_at,created_at,updated_at)
                  VALUES (%d,%d,%d,'reserved',%d,%s,%s)
                  ON DUPLICATE KEY UPDATE
-                    order_id=IF(status='released' OR (status='reserved' AND expires_at<%d),VALUES(order_id),order_id),
-                    status=IF(status='released' OR (status='reserved' AND expires_at<%d),'reserved',status),
-                    expires_at=IF(status='released' OR (status='reserved' AND expires_at<%d),VALUES(expires_at),expires_at),
-                    updated_at=IF(status='released' OR (status='reserved' AND expires_at<%d),VALUES(updated_at),updated_at)",
-                $event_id, $number, $order_id, $expires_at, $now, $now, time(), time(), time(), time()
+                    order_id=IF(status='released' OR (status='reserved' AND expires_at<%d) OR (status='confirming' AND expires_at<%d),VALUES(order_id),order_id),
+                    status=IF(status='released' OR (status='reserved' AND expires_at<%d) OR (status='confirming' AND expires_at<%d),'reserved',status),
+                    expires_at=IF(status='released' OR (status='reserved' AND expires_at<%d) OR (status='confirming' AND expires_at<%d),VALUES(expires_at),expires_at),
+                    updated_at=IF(status='released' OR (status='reserved' AND expires_at<%d) OR (status='confirming' AND expires_at<%d),VALUES(updated_at),updated_at)",
+                $event_id, $number, $order_id, $expires_at, $now, $now, time(), time(), time(), time(), time(), time(), time(), time()
             ));
             $owner = (int)$wpdb->get_var($wpdb->prepare(
                 "SELECT order_id FROM {$table} WHERE event_id=%d AND table_number=%d AND status='reserved'",
@@ -1042,8 +1042,8 @@ final class WPIE_Commerce {
         if (!$numbers) { return true; }
         $event_id = (int)get_post_meta($order_id, '_wpie_event_id', true);
         $wpdb->query($wpdb->prepare(
-            "UPDATE {$table} SET status='confirming',updated_at=%s WHERE event_id=%d AND order_id=%d AND status='reserved' AND expires_at>=%d",
-            current_time('mysql', true), $event_id, $order_id, time()
+            "UPDATE {$table} SET status='confirming',expires_at=%d,updated_at=%s WHERE event_id=%d AND order_id=%d AND status='reserved' AND expires_at>=%d",
+            time() + 120, current_time('mysql', true), $event_id, $order_id, time()
         ));
         $count = (int)$wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM {$table} WHERE event_id=%d AND order_id=%d AND status='confirming'",
