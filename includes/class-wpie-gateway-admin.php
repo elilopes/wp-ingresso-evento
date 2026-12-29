@@ -16,7 +16,8 @@ final class WPIE_Gateway_Admin {
         'stone' => 'Stone / Pagar.me v5',
         'paypal' => 'PayPal Checkout',
         'ton' => 'Ton (sem API pública de checkout confirmada)',
-        'celcoin_itp' => 'Celcoin Open Finance (ITP)',\n        'efi_open_finance' => 'Efí Bank — Open Finance (ITP)',
+        'celcoin_itp' => 'Celcoin Open Finance (ITP)',
+        'efi_open_finance' => 'Efí Bank — Open Finance (ITP)',
         'efi' => 'Efí Bank — Pix imediato',
         'openpix' => 'OpenPix / Woovi — Pix imediato',
     ];
@@ -49,7 +50,13 @@ final class WPIE_Gateway_Admin {
         return is_string($plain) ? $plain : '';
     }
 
-    public static function partner_credential(string $partner, string $field): string {\n        $all = get_option('wpie_open_finance_partners', []);\n        $encoded = (string)($all[$partner][$field] ?? '');\n        return self::decrypt($encoded);\n    }\n\n    public static function platform_credential(string $provider, string $field): string {
+    public static function partner_credential(string $partner, string $field): string {
+        $all = get_option('wpie_open_finance_partners', []);
+        $encoded = (string)($all[$partner][$field] ?? '');
+        return self::decrypt($encoded);
+    }
+
+    public static function platform_credential(string $provider, string $field): string {
         $all = get_option('wpie_gateway_admin', []);
         $encoded = (string)($all[$provider][$field] ?? '');
         if ($encoded === '' || !function_exists('openssl_decrypt')) { return ''; }
@@ -208,7 +215,9 @@ final class WPIE_Gateway_Admin {
                 echo '<p><label>URL base da API (homologação)<br><input class="regular-text" type="url" name="api_base_url" value="' . esc_attr($p['api_base_url'] ?? $partner['base']) . '"></label></p>';
                 echo '<p><label>Client ID<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($p['client_id']) ? 'Credencial salva — deixe vazio para manter' : 'Client ID da aplicação Efí') . '"></label></p>';
                 echo '<p><label>Client Secret<br><input class="regular-text" type="password" autocomplete="new-password" name="client_secret" value="" placeholder="' . esc_attr(!empty($p['client_secret']) ? 'Credencial salva — deixe vazio para manter' : 'Client Secret da aplicação Efí') . '"></label></p>';
-                echo '<p><label>Certificado público mTLS (PEM)<br><textarea class="large-text code" rows="5" name="certificate" placeholder="' . esc_attr(!empty($p['certificate']) ? 'Certificado salvo — deixe vazio para manter' : 'Cole o certificado PEM da aplicação Efí') . '"></textarea></label></p>';\n                echo '<p><label>Chave privada correspondente (PEM)<br><textarea class="large-text code" rows="5" name="private_key" placeholder="' . esc_attr(!empty($p['private_key']) ? 'Chave privada salva — deixe vazio para manter' : 'Cole a chave privada PEM correspondente ao certificado') . '"></textarea></label></p>';\n                echo '<p class="description">Certificado e chave privada são obrigatórios em todas as requisições OAuth/API por mTLS. A chave privada nunca é exibida novamente.</p>';
+                echo '<p><label>Certificado público mTLS (PEM)<br><textarea class="large-text code" rows="5" name="certificate" placeholder="' . esc_attr(!empty($p['certificate']) ? 'Certificado salvo — deixe vazio para manter' : 'Cole o certificado PEM da aplicação Efí') . '"></textarea></label></p>';
+                echo '<p><label>Chave privada correspondente (PEM)<br><textarea class="large-text code" rows="5" name="private_key" placeholder="' . esc_attr(!empty($p['private_key']) ? 'Chave privada salva — deixe vazio para manter' : 'Cole a chave privada PEM correspondente ao certificado') . '"></textarea></label></p>';
+                echo '<p class="description">Certificado e chave privada são obrigatórios em todas as requisições OAuth/API por mTLS. A chave privada nunca é exibida novamente.</p>';
                 echo '<p><label>Senha do certificado (se houver)<br><input class="regular-text" type="password" autocomplete="new-password" name="certificate_password" value="" placeholder="' . esc_attr(!empty($p['certificate_password']) ? 'Senha salva — deixe vazio para manter' : '') . '"></label></p>';
                 echo '<p class="description">O plugin registra automaticamente as URLs de retorno e webhook via PUT /v1/config (escopo gn.opb.config.write) antes da primeira iniciação. O webhook usa HMAC conforme a documentação Efí.</p>';
             } else {
@@ -222,7 +231,9 @@ final class WPIE_Gateway_Admin {
             echo '<p><label><input type="checkbox" name="contracted" value="1" ' . checked(!empty($p['contracted']), true, false) . '> Contrato comercial / onboarding aprovado</label></p>';
             echo '<p><label><input type="checkbox" name="technical_reviewed" value="1" ' . checked(!empty($p['technical_reviewed']), true, false) . '> Credenciais e documentação recebidas e revisadas</label></p>';
             echo '<p><label><input type="checkbox" name="configuration_enabled" value="1" ' . checked(!empty($p['configuration_enabled']), true, false) . '> Manter configuração deste parceiro ativa (não habilita checkout)</label></p>';
-            $adapter_ready = ($key === 'efi_bank' && class_exists('WPIE_Efi_Open_Finance'));\n            echo '<p><strong>Estado da integração:</strong> ' . ($adapter_ready ? '<span style="color:#996800">Adaptador implementado; aguardando credenciais válidas, contrato, configuração e homologação real.</span>' : '<span style="color:#996800">Configuração administrativa disponível; adaptador de checkout ainda não implementado/homologado.</span>') . '</p>';\n            if ($key === 'efi_bank') { echo '<p>URL de retorno: <code>' . esc_html(rest_url('wpie/v1/efi-of-return')) . '</code><br>Webhook HMAC: <code>' . esc_html(rest_url('wpie/v1/efi-of-webhook')) . '</code></p>'; }
+            $adapter_ready = ($key === 'efi_bank' && class_exists('WPIE_Efi_Open_Finance'));
+            echo '<p><strong>Estado da integração:</strong> ' . ($adapter_ready ? '<span style="color:#996800">Adaptador implementado; aguardando credenciais válidas, contrato, configuração e homologação real.</span>' : '<span style="color:#996800">Configuração administrativa disponível; adaptador de checkout ainda não implementado/homologado.</span>') . '</p>';
+            if ($key === 'efi_bank') { echo '<p>URL de retorno: <code>' . esc_html(rest_url('wpie/v1/efi-of-return')) . '</code><br>Webhook HMAC: <code>' . esc_html(rest_url('wpie/v1/efi-of-webhook')) . '</code></p>'; }
             submit_button('Salvar configuração ' . $partner['name']);
             echo '</form></div></details>';
         }
@@ -334,7 +345,8 @@ final class WPIE_Gateway_Admin {
             if ($key === 'paypal') { $fields = ['paypal_client_id'=>'PayPal REST Client ID','paypal_client_secret'=>'PayPal REST Secret','paypal_webhook_id'=>'PayPal Webhook ID (configurado no painel PayPal)']; }
             if ($key === 'efi') { $fields = ['efi_client_id'=>'Efí Client ID','efi_client_secret'=>'Efí Client Secret','efi_pix_key'=>'Chave Pix cadastrada na conta Efí','efi_certificate'=>'Certificado PEM completo (incluindo chave privada)','efi_certificate_password'=>'Senha do certificado PEM (se houver)']; }
             if ($key === 'openpix') { $fields = ['openpix_app_id'=>'OpenPix App ID / API Key','openpix_webhook_secret'=>'Segredo de autorização do webhook OpenPix']; }
-            if ($key === 'celcoin_itp') { $fields = ['itp_cpf_cnpj'=>'CPF/CNPJ do recebedor', 'itp_name'=>'Nome do titular da conta', 'itp_pix_key'=>'Chave Pix do recebedor', 'itp_account_type'=>'Tipo de conta (CACC/SVGS/TRAN)', 'itp_ispb'=>'ISPB (8 dígitos)', 'itp_issuer'=>'Agência', 'itp_account_number'=>'Número da conta com dígito']; }\n            if ($key === 'efi_open_finance') { $fields = ['efi_of_pix_key'=>'Chave Pix do organizador (favorecido)', 'efi_of_name'=>'Nome do titular da chave Pix', 'efi_of_document'=>'CPF/CNPJ do titular']; }
+            if ($key === 'celcoin_itp') { $fields = ['itp_cpf_cnpj'=>'CPF/CNPJ do recebedor', 'itp_name'=>'Nome do titular da conta', 'itp_pix_key'=>'Chave Pix do recebedor', 'itp_account_type'=>'Tipo de conta (CACC/SVGS/TRAN)', 'itp_ispb'=>'ISPB (8 dígitos)', 'itp_issuer'=>'Agência', 'itp_account_number'=>'Número da conta com dígito']; }
+            if ($key === 'efi_open_finance') { $fields = ['efi_of_pix_key'=>'Chave Pix do organizador (favorecido)', 'efi_of_name'=>'Nome do titular da chave Pix', 'efi_of_document'=>'CPF/CNPJ do titular']; }
             foreach ($fields as $field => $label) {
                 $field_value = (string)($profile[$field] ?? '');
                 $is_secret = in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password','efi_of_pix_key','efi_of_name','efi_of_document','openpix_app_id','openpix_webhook_secret'], true);
@@ -372,7 +384,8 @@ final class WPIE_Gateway_Admin {
                 'infinitepay'=>['infinitepay_handle'=>'InfiniteTag','infinitepay_api_key'=>'InfinitePay API Key'],
                 'stone'=>['stone_secret_key'=>'Stone/Pagar.me Secret Key'],
                 'paypal'=>['paypal_client_id'=>'PayPal REST Client ID','paypal_client_secret'=>'PayPal REST Secret','paypal_webhook_id'=>'PayPal Webhook ID'],
-                'efi'=>['efi_client_id'=>'Efí Client ID','efi_client_secret'=>'Efí Client Secret','efi_pix_key'=>'Chave Pix Efí','efi_certificate'=>'Certificado PEM completo','efi_certificate_password'=>'Senha do certificado'],\n                'efi_open_finance'=>['efi_of_pix_key'=>'Chave Pix do organizador','efi_of_name'=>'Nome do titular','efi_of_document'=>'CPF/CNPJ do titular'],
+                'efi'=>['efi_client_id'=>'Efí Client ID','efi_client_secret'=>'Efí Client Secret','efi_pix_key'=>'Chave Pix Efí','efi_certificate'=>'Certificado PEM completo','efi_certificate_password'=>'Senha do certificado'],
+                'efi_open_finance'=>['efi_of_pix_key'=>'Chave Pix do organizador','efi_of_name'=>'Nome do titular','efi_of_document'=>'CPF/CNPJ do titular'],
                 'openpix'=>['openpix_app_id'=>'OpenPix App ID / API Key','openpix_webhook_secret'=>'Segredo do webhook OpenPix'],
             ] as $event_provider_key=>$event_fields) {
                 $html .= '<fieldset><legend>' . esc_html(self::PROVIDERS[$event_provider_key]) . '</legend>';
@@ -428,7 +441,8 @@ final class WPIE_Gateway_Admin {
                 'infinitepay'=>['infinitepay_handle','infinitepay_api_key'],
                 'stone'=>['stone_secret_key'],
                 'paypal'=>['paypal_client_id','paypal_client_secret','paypal_webhook_id'],
-                'efi'=>['efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password'],\n                'efi_open_finance'=>['efi_of_pix_key','efi_of_name','efi_of_document'],
+                'efi'=>['efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password'],
+                'efi_open_finance'=>['efi_of_pix_key','efi_of_name','efi_of_document'],
                 'openpix'=>['openpix_app_id','openpix_webhook_secret'],
             ] as $event_provider_key=>$event_fields) {
                 foreach ($event_fields as $event_field) {
