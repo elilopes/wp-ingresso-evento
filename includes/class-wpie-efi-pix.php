@@ -72,7 +72,8 @@ final class WPIE_Efi_Pix {
             'infoAdicionais' => [['nome'=>'Pedido','valor'=>(string)$order_id]],
         ];
         try {
-            $api = new \Efi\EfiPay($options);
+            $api = $efi_class = 'Efi\\EfiPay';
+            $api = new $efi_class($options);
             $webhook_url = rest_url('wpie/v1/efi-webhook');
             if (wp_parse_url($webhook_url, PHP_URL_SCHEME) !== 'https') { return new WP_Error('wpie_efi_webhook_https', 'A URL do site precisa usar HTTPS para cadastrar o webhook Efí.'); }
             $api->pixConfigWebhook(['chave'=>(string)$profile['efi_pix_key']], ['webhookUrl'=>$webhook_url]);
@@ -108,7 +109,8 @@ final class WPIE_Efi_Pix {
         $options = self::options($profile);
         if (!$options) { return false; }
         try {
-            $api = new \Efi\EfiPay($options);
+            $api = $efi_class = 'Efi\\EfiPay';
+            $api = new $efi_class($options);
             $charge = $api->pixDetailCharge(['txid'=>$txid]);
             $expected = (int)get_post_meta($order_id, '_wpie_total_cents', true);
             $charged = (int)round(((float)($charge['valor']['original'] ?? 0)) * 100);
