@@ -33,6 +33,7 @@ final class WPIE_Commerce {
         add_action('wpie_trio_process_webhook', [$this, 'process_trio_webhook']);
         add_action('wpie_stone_poll_order', [$this, 'poll_stone_order']);
         add_shortcode('wpie_area_usuario', [$this, 'render_account_area']);
+        add_filter('wp_nav_menu_items', [$this, 'append_account_menu_items'], 20, 2);
         add_shortcode('wpie_checkin', [$this, 'render_scanner']);
         add_action('wp_enqueue_scripts', [$this, 'register_assets']);
         add_action('wpie_expire_orders', [$this, 'expire_pending_orders']);
@@ -2113,11 +2114,35 @@ final class WPIE_Commerce {
         return '<section class="wpie-scanner"><h2>'.esc_html__('Leitor de ingressos','wp-ingresso-evento').'</h2><button type="button" id="wpie-start-scan">'.esc_html__('Abrir câmera','wp-ingresso-evento').'</button><video id="wpie-camera" playsinline></video><p id="wpie-scan-result" role="status"></p><label>'.esc_html__('Ou informe o conteúdo do QR Code','wp-ingresso-evento').'<input id="wpie-manual-qr" type="url"></label><button type="button" id="wpie-validate-manual">'.esc_html__('Validar ingresso','wp-ingresso-evento').'</button></section>';
     }
 
+    public function account_page_url(): string {
+        $pages = get_pages(['post_status' => 'publish', 'number' => 200]);
+        foreach ($pages as $page) {
+            if (has_shortcode((string)$page->post_content, 'wpie_area_usuario')) { return get_permalink($page); }
+        }
+        $page = get_page_by_path('minha-conta');
+        return $page ? get_permalink($page) : home_url('/minha-conta/');
+    }
+
+    public function append_account_menu_items(string $items, $args): string {
+        if (is_admin() || !is_user_logged_in()) { return $items; }
+        $base = $this->account_page_url();
+        $links = [
+            'eventos' => __('Meus eventos', 'wp-ingresso-evento'),
+            'ingressos' => __('Meus ingressos', 'wp-ingresso-evento'),
+            'mesas' => __('Minhas mesas', 'wp-ingresso-evento'),
+        ];
+        foreach ($links as $tab => $label) {
+            $url = add_query_arg('wpie_tab', $tab, $base);
+            $items .= '<li class="menu-item menu-item-type-custom menu-item-object-custom wpie-account-menu-item wpie-account-menu-' . esc_attr($tab) . '"><a href="' . esc_url($url) . '">' . esc_html($label) . '</a></li>';
+        }
+        return $items;
+    }
+
     public function render_account_area(): string {
         wp_enqueue_style('wpie-public');
         if (!is_user_logged_in()) { return '<p>'.esc_html__('Entre para acessar sua conta.','wp-ingresso-evento').' <a href="'.esc_url(wp_login_url(get_permalink())).'">'.esc_html__('Entrar','wp-ingresso-evento').'</a></p>'; }
         $user=wp_get_current_user(); $tab=sanitize_key($_GET['wpie_tab']??'dados');
-        $tabs=['dados'=>__('Meus dados','wp-ingresso-evento'),'eventos'=>__('Meus eventos','wp-ingresso-evento'),'ingressos'=>__('Meus ingressos','wp-ingresso-evento')];
+        $tabs=['dados'=>__('Meus dados','wp-ingresso-evento'),'eventos'=>__('Meus eventos','wp-ingresso-evento'),'ingressos'=>__('Meus ingressos','wp-ingresso-evento'),'mesas'=>__('Minhas mesas','wp-ingresso-evento')];
         if (!isset($tabs[$tab])) {$tab='dados';}
         $base=remove_query_arg('wpie_tab'); ob_start();
         echo '<nav class="wpie-account-nav" aria-label="'.esc_attr__('Menu do usuário','wp-ingresso-evento').'">';
@@ -2190,7 +2215,7 @@ final class WPIE_Commerce {
                 echo '</article>';
             }
             if(!$events) echo '<p>'.esc_html__('Você ainda não cadastrou eventos.','wp-ingresso-evento').'</p>';
-        } else {
+        } elseif ($tab==='ingressos') {
             $tickets=get_posts(['post_type'=>'wpie_ticket','post_status'=>'publish','author'=>$user->ID,'numberposts'=>-1]);
             echo '<h2>'.esc_html($tabs[$tab]).'</h2>';
             foreach($tickets as $ticket) {
@@ -2206,6 +2231,28 @@ final class WPIE_Commerce {
                 echo '</article>';
             }
             if(!$tickets) echo '<p>'.esc_html__('Você ainda não possui ingressos.','wp-ingresso-evento').'</p>';
+        } else {
+            global $wpdb;
+            $reservation_table = $wpdb->prefix . 'wpie_table_reservations';
+            $orders_table = $wpdb->posts;
+            $reservations = $wpdb->get_results($wpdb->prepare(
+                "SELECT r.event_id,r.table_number,r.status,r.expires_at,r.updated_at,r.order_id FROM {$reservation_table} r INNER JOIN {$orders_table} o ON o.ID=r.order_id WHERE o.post_type=%s AND o.post_author=%d AND r.status IN ('reserved','confirming','sold') ORDER BY r.updated_at DESC,r.event_id,r.table_number",
+                self::ORDER_TYPE, $user->ID
+            ));
+            echo '<h2>'.esc_html($tabs[$tab]).'</h2>';
+            if ($reservations) {
+                echo '<div class="wpie-my-tables"><table class="wpie-ledger"><thead><tr><th>'.esc_html__('Evento','wp-ingresso-evento').'</th><th>'.esc_html__('Mesa','wp-ingresso-evento').'</th><th>'.esc_html__('Situação','wp-ingresso-evento').'</th><th>'.esc_html__('Pedido','wp-ingresso-evento').'</th><th>'.esc_html__('Prazo','wp-ingresso-evento').'</th></tr></thead><tbody>';
+                foreach ($reservations as $reservation) {
+                    $status_labels = ['reserved'=>__('Reservada','wp-ingresso-evento'),'confirming'=>__('Pagamento em confirmação','wp-ingresso-evento'),'sold'=>__('Confirmada','wp-ingresso-evento')];
+                    $event_title = get_the_title((int)$reservation->event_id);
+                    $event_link = get_permalink((int)$reservation->event_id);
+                    $deadline = $reservation->status === 'reserved' && (int)$reservation->expires_at > 0 ? wp_date(get_option('date_format').' '.get_option('time_format'), (int)$reservation->expires_at) : '—';
+                    echo '<tr><td><a href="'.esc_url($event_link).'">'.esc_html($event_title ?: __('Evento indisponível','wp-ingresso-evento')).'</a></td><td>'.esc_html((string)$reservation->table_number).'</td><td>'.esc_html($status_labels[$reservation->status] ?? $reservation->status).'</td><td>#'.esc_html((string)$reservation->order_id).'</td><td>'.esc_html($deadline).'</td></tr>';
+                }
+                echo '</tbody></table></div>';
+            } else {
+                echo '<p>'.esc_html__('Você ainda não possui mesas reservadas ou confirmadas.','wp-ingresso-evento').'</p>';
+            }
         }
         echo '</section>';
         echo '<style>.wpie-organizer-table-ledger{margin:16px 0;padding:12px;border:1px solid #d1d5db;border-radius:8px}.wpie-organizer-table-ledger summary{cursor:pointer;font-weight:700}.wpie-ledger-scroll{max-width:100%;overflow-x:auto}.wpie-ledger{width:100%;border-collapse:collapse;margin-top:12px}.wpie-ledger th,.wpie-ledger td{padding:9px;border-bottom:1px solid #e5e7eb;text-align:left;vertical-align:top}.wpie-ledger form{margin:0}.wpie-table-qty{display:flex;flex-direction:column;align-items:flex-end;gap:2px}.wpie-table-qty output{font-size:1.1rem;font-weight:700}.wpie-table-qty small{font-size:.75rem;color:#64748b}@media print{body.wpie-print-mode *{visibility:hidden!important}body.wpie-print-mode .wpie-printable.wpie-print-active,body.wpie-print-mode .wpie-printable.wpie-print-active *{visibility:visible!important}body.wpie-print-mode .wpie-printable.wpie-print-active{position:absolute!important;left:0!important;top:0!important;width:100%!important;margin:0!important;padding:24px!important;box-sizing:border-box!important;background:#fff!important;color:#000!important;box-shadow:none!important}body.wpie-print-mode .wpie-action-tools{display:none!important}body.wpie-print-mode .wpie-ticket-qr{max-width:260px!important}}</style>';
