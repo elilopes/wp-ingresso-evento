@@ -17,8 +17,9 @@ final class WPIE_Gateway_Admin {
         'paypal' => 'PayPal Checkout',
         'ton' => 'Ton (sem API pública de checkout confirmada)',
         'celcoin_itp' => 'Celcoin Open Finance (ITP)',
+        'efi' => 'Efí Bank — Pix imediato',
     ];
-    private const LIVE_ADAPTERS = ['mercadopago','picpay','infinitepay','stone','paypal'];
+    private const LIVE_ADAPTERS = ['mercadopago','picpay','infinitepay','stone','paypal','efi'];
 
     public function __construct() {
         add_action('admin_menu', [$this, 'admin_menu'], 30);
@@ -81,7 +82,7 @@ final class WPIE_Gateway_Admin {
             echo '<hr><h2>' . esc_html($name) . '</h2>';
             echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][commercial_approved]" value="1" ' . checked(!empty($p['commercial_approved']), true, false) . '> Credenciamento comercial aprovado pelo provedor</label></p>';
             echo '<p><label>Ambiente <select name="providers[' . esc_attr($key) . '][environment]"><option value="sandbox" ' . selected($p['environment'] ?? 'sandbox', 'sandbox', false) . '>Sandbox / testes</option><option value="production" ' . selected($p['environment'] ?? 'sandbox', 'production', false) . '>Produção</option></select></label></p>';
-            if (in_array($key, ['picpay','infinitepay','stone','paypal'], true)) {
+            if (in_array($key, ['picpay','infinitepay','stone','paypal','efi'], true)) {
                 echo '<p class="description">' . esc_html__('As credenciais de comerciante são cadastradas pelo próprio organizador na aba Recebimentos; aqui o administrador controla somente aprovação comercial, homologação técnica e habilitação global.', 'wp-ingresso-evento') . '</p>';
             } else {
                 foreach (['client_id' => 'Client ID / OAuth Client ID', 'client_secret' => 'Client Secret / OAuth Secret', 'api_key' => 'Chave API privada / Access Token', 'webhook_secret' => 'Segredo de assinatura do webhook', 'platform_account_id' => 'ID da conta principal / marketplace'] as $field => $label) {
@@ -105,6 +106,8 @@ final class WPIE_Gateway_Admin {
         echo '<p><strong>Webhook Stone:</strong> <code>' . esc_html(rest_url('wpie/v1/stone-webhook')) . '</code></p>';
         echo '<p>PayPal: cadastre a URL abaixo no painel de desenvolvedor de cada aplicação do organizador e copie o Webhook ID para Recebimentos. Assine os eventos CHECKOUT.ORDER.APPROVED e PAYMENT.CAPTURE.COMPLETED.</p>';
         echo '<p><strong>Webhook PayPal:</strong> <code>' . esc_html(rest_url('wpie/v1/paypal-webhook')) . '</code></p>';
+        echo '<p>Efí Pix: cadastre a URL abaixo como webhook Pix na conta Efí. O servidor precisa validar mTLS do certificado cliente da Efí (SSL_CLIENT_VERIFY=SUCCESS) antes de encaminhar a requisição ao WordPress.</p>';
+        echo '<p><strong>Webhook Efí:</strong> <code>' . esc_html(rest_url('wpie/v1/efi-webhook')) . '</code></p>';
         submit_button(__('Salvar configurações de gateways', 'wp-ingresso-evento'));
         echo '</form><hr><h2>' . esc_html__('Open Finance — iniciação de pagamentos', 'wp-ingresso-evento') . '</h2>';
         echo '<p>' . esc_html__('Parceiro implementado: Celcoin — Open Finance as a Service / Pagamento Instantâneo ITP com redirecionamento. O checkout só é liberado após credenciais, contrato, brandId, URL de retorno registrada e segredo de webhook.', 'wp-ingresso-evento') . '</p>';
@@ -216,17 +219,18 @@ final class WPIE_Gateway_Admin {
             if ($key === 'infinitepay') { $fields = ['infinitepay_handle'=>'InfiniteTag (sem $)', 'infinitepay_api_key'=>'InfinitePay API Key (obrigatória para link de uso único e expiração)']; }
             if ($key === 'stone') { $fields = ['stone_secret_key'=>'Stone/Pagar.me Secret Key']; }
             if ($key === 'paypal') { $fields = ['paypal_client_id'=>'PayPal REST Client ID','paypal_client_secret'=>'PayPal REST Secret','paypal_webhook_id'=>'PayPal Webhook ID (configurado no painel PayPal)']; }
+            if ($key === 'efi') { $fields = ['efi_client_id'=>'Efí Client ID','efi_client_secret'=>'Efí Client Secret','efi_pix_key'=>'Chave Pix cadastrada na conta Efí','efi_certificate'=>'Certificado PEM completo (incluindo chave privada)','efi_certificate_password'=>'Senha do certificado PEM (se houver)']; }
             if ($key === 'celcoin_itp') { $fields = ['itp_cpf_cnpj'=>'CPF/CNPJ do recebedor', 'itp_name'=>'Nome do titular da conta', 'itp_pix_key'=>'Chave Pix do recebedor', 'itp_account_type'=>'Tipo de conta (CACC/SVGS/TRAN)', 'itp_ispb'=>'ISPB (8 dígitos)', 'itp_issuer'=>'Agência', 'itp_account_number'=>'Número da conta com dígito']; }
             foreach ($fields as $field => $label) {
                 $field_value = (string)($profile[$field] ?? '');
-                $is_secret = in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id'], true);
+                $is_secret = in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_certificate','efi_certificate_password'], true);
                 if (($key === 'celcoin_itp' && strpos($field, 'itp_') === 0) || $is_secret || in_array($field, ['picpay_client_id','infinitepay_handle'], true)) {
                     if ($field_value !== '') { $field_value = WPIE_Celcoin_ITP::decrypt($field_value); }
                 }
                 $input_type = $is_secret || in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_api_key','stone_secret_key'], true) ? 'password' : 'text';
                 $placeholder = $is_secret && !empty($profile[$field]) ? 'Credencial salva — deixe vazio para manter' : '';
                 $display_value = $is_secret ? '' : $field_value;
-                $html .= '<p><label>' . esc_html($label) . '<br><input class="regular-text" type="' . esc_attr($input_type) . '" autocomplete="new-password" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="' . esc_attr($display_value) . '" placeholder="' . esc_attr($placeholder) . '"></label></p>';
+                $html .= '<p><label>' . esc_html($label) . '<br>' . ($field === 'efi_certificate' ? '<textarea class="large-text code" rows="6" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" placeholder="' . esc_attr($placeholder ?: 'Cole o conteúdo PEM; nunca envie o arquivo por e-mail ou chat.') . '"></textarea>' : '<input class="regular-text" type="' . esc_attr($input_type) . '" autocomplete="new-password" name="profiles[' . esc_attr($key) . '][' . esc_attr($field) . ']" value="' . esc_attr($display_value) . '" placeholder="' . esc_attr($placeholder) . '"></label></p>');
             }
             $html .= '</fieldset>';
         }
@@ -253,11 +257,13 @@ final class WPIE_Gateway_Admin {
                 'infinitepay'=>['infinitepay_handle'=>'InfiniteTag','infinitepay_api_key'=>'InfinitePay API Key'],
                 'stone'=>['stone_secret_key'=>'Stone/Pagar.me Secret Key'],
                 'paypal'=>['paypal_client_id'=>'PayPal REST Client ID','paypal_client_secret'=>'PayPal REST Secret','paypal_webhook_id'=>'PayPal Webhook ID'],
+                'efi'=>['efi_client_id'=>'Efí Client ID','efi_client_secret'=>'Efí Client Secret','efi_pix_key'=>'Chave Pix Efí','efi_certificate'=>'Certificado PEM completo','efi_certificate_password'=>'Senha do certificado'],
             ] as $event_provider_key=>$event_fields) {
                 $html .= '<fieldset><legend>' . esc_html(self::PROVIDERS[$event_provider_key]) . '</legend>';
                 foreach ($event_fields as $event_field=>$event_label) {
                     $stored = (string)($event_profiles[$event_provider_key][$event_field] ?? '');
-                    $html .= '<p><label>' . esc_html($event_label) . '<br><input class="regular-text" type="password" autocomplete="new-password" name="event_profiles[' . esc_attr($event_provider_key) . '][' . esc_attr($event_field) . ']" value="" placeholder="' . esc_attr($stored !== '' ? 'Credencial específica salva — deixe vazio para manter' : 'Deixe vazio para herdar a conta geral') . '"></label></p>';
+                    $control = $event_field === 'efi_certificate' ? '<textarea class="large-text code" rows="5" name="event_profiles[' . esc_attr($event_provider_key) . '][' . esc_attr($event_field) . ']" placeholder="' . esc_attr($stored !== '' ? 'Certificado salvo — deixe vazio para manter' : 'Deixe vazio para herdar a conta geral') . '"></textarea>' : '<input class="regular-text" type="password" autocomplete="new-password" name="event_profiles[' . esc_attr($event_provider_key) . '][' . esc_attr($event_field) . ']" value="" placeholder="' . esc_attr($stored !== '' ? 'Credencial específica salva — deixe vazio para manter' : 'Deixe vazio para herdar a conta geral') . '">';
+                    $html .= '<p><label>' . esc_html($event_label) . '<br>' . $control . '</label></p>';
                 }
                 $html .= '</fieldset>';
             }
@@ -306,9 +312,11 @@ final class WPIE_Gateway_Admin {
                 'infinitepay'=>['infinitepay_handle','infinitepay_api_key'],
                 'stone'=>['stone_secret_key'],
                 'paypal'=>['paypal_client_id','paypal_client_secret','paypal_webhook_id'],
+                'efi'=>['efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password'],
             ] as $event_provider_key=>$event_fields) {
                 foreach ($event_fields as $event_field) {
-                    $raw = trim(sanitize_text_field((string)($event_profiles_input[$event_provider_key][$event_field] ?? '')));
+                    $raw_input = (string)($event_profiles_input[$event_provider_key][$event_field] ?? '');
+                    $raw = trim($event_field === 'efi_certificate' ? sanitize_textarea_field($raw_input) : sanitize_text_field($raw_input));
                     $event_profiles_clean[$event_provider_key][$event_field] = $raw !== ''
                         ? WPIE_Celcoin_ITP::encrypt($raw)
                         : (string)($old_event_profiles[$event_provider_key][$event_field] ?? '');
@@ -342,8 +350,9 @@ final class WPIE_Gateway_Admin {
                     'itp_issuer' => WPIE_Celcoin_ITP::encrypt(preg_replace('/\\D+/', '', (string)($row['itp_issuer'] ?? ''))),
                     'itp_account_number' => WPIE_Celcoin_ITP::encrypt(sanitize_text_field($row['itp_account_number'] ?? '')),
                 ];
-                foreach (['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id'] as $secret_field) {
-                    $raw_secret = trim(sanitize_text_field((string)($row[$secret_field] ?? '')));
+                foreach (['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_certificate','efi_certificate_password'] as $secret_field) {
+                    $raw_value = (string)($row[$secret_field] ?? '');
+                    $raw_secret = trim($secret_field === 'efi_certificate' ? sanitize_textarea_field($raw_value) : sanitize_text_field($raw_value));
                     $clean[$key][$secret_field] = $raw_secret !== ''
                         ? WPIE_Celcoin_ITP::encrypt($raw_secret)
                         : (string)($old_profiles[$key][$secret_field] ?? '');
