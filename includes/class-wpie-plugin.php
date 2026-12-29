@@ -82,7 +82,7 @@ final class WPIE_Plugin {
     public function default_form_fields(): array {
         return [
             ['key'=>'event_title','label'=>'Nome do evento','type'=>'text','section'=>'O evento','required'=>1],
-            ['key'=>'event_type','label'=>'Tipo de evento','type'=>'select','section'=>'O evento','required'=>1,'options'=>"Show\\nTeatro\\nFesta\\nExposição\\nFeira\\nCurso\\nEsporte\\nOutro"],
+            ['key'=>'event_type','label'=>'Tipo de evento','type'=>'select','section'=>'O evento','required'=>1,'options'=>"Show\nTeatro\nFesta\nExposição\nFeira\nCurso\nEsporte\nOutro"],
             ['key'=>'event_date','label'=>'Data','type'=>'date','section'=>'O evento','required'=>1],
             ['key'=>'event_time','label'=>'Horário de início','type'=>'time','section'=>'O evento','required'=>0],
             ['key'=>'event_end_date','label'=>'Até (se tiver mais dias)','type'=>'date','section'=>'O evento','required'=>0],
@@ -114,8 +114,8 @@ final class WPIE_Plugin {
             $key=sanitize_key($field['key']??''); $label=sanitize_text_field($field['label']??''); $type=sanitize_key($field['type']??'text');
             if (!$key || !$label || !in_array($type,$allowed,true) || in_array($key,['action','wpie_nonce'],true) || in_array($key,$seen,true)) continue;
             $seen[] = $key;
-            $opts=array_filter(array_map('sanitize_text_field',preg_split('/\\r?\\n/',(string)($field['options']??''))));
-            $clean[]=['key'=>$key,'label'=>$label,'type'=>$type,'section'=>sanitize_text_field($field['section']??''),'required'=>!empty($field['required'])?1:0,'options'=>implode("\\n",$opts)];
+            $opts=array_filter(array_map('sanitize_text_field',preg_split('/\r?\n/',(string)($field['options']??''))));
+            $clean[]=['key'=>$key,'label'=>$label,'type'=>$type,'section'=>sanitize_text_field($field['section']??''),'required'=>!empty($field['required'])?1:0,'options'=>implode("\n",$opts)];
         }
         $keys=array_column($clean,'key');
         foreach (['event_title','event_description','event_date','venue','organizer_email'] as $needed) if(!in_array($needed,$keys,true)) foreach($this->default_form_fields() as $d) if($d['key']===$needed)$clean[]=$d;
@@ -163,7 +163,7 @@ final class WPIE_Plugin {
         wp_enqueue_style('wpie-public');$fields=$this->get_form_fields();ob_start(); ?>
         <form class="wpie-submission" method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
         <input type="hidden" name="action" value="wpie_submit_event"><?php wp_nonce_field('wpie_submit_event','wpie_nonce'); ?>
-        <?php $section='';foreach($fields as $field):$key=$field['key'];$type=$field['type'];$label=$field['label'];$required=!empty($field['required']);if(($field['section']??'')!==$section){$section=(string)($field['section']??'');if($section!=='')echo '<h3>'.esc_html($section).'</h3>';}$name='wpie_fields['.$key.']';$options=preg_split('/\\r?\\n/',(string)($field['options']??'')); ?>
+        <?php $section='';foreach($fields as $field):$key=$field['key'];$type=$field['type'];$label=$field['label'];$required=!empty($field['required']);if(($field['section']??'')!==$section){$section=(string)($field['section']??'');if($section!=='')echo '<h3>'.esc_html($section).'</h3>';}$name='wpie_fields['.$key.']';$options=preg_split('/\r?\n/',(string)($field['options']??'')); ?>
         <p class="wpie-field wpie-field-<?php echo esc_attr($type); ?>"><?php if($type==='checkbox'): ?><label><input type="checkbox" name="<?php echo esc_attr($name); ?>" value="1" <?php echo $required?'required':''; ?>> <?php echo esc_html($label); ?></label>
         <?php else: ?><label><?php echo esc_html($label); ?><?php echo $required?' *':''; ?>
         <?php if($type==='textarea'): ?><textarea name="<?php echo esc_attr($name); ?>" rows="5" <?php echo $required?'required':''; ?>></textarea>
@@ -180,7 +180,7 @@ final class WPIE_Plugin {
             if($type==='file'){if(!empty($_FILES['wpie_fields']['name'][$key])){$file=['name'=>$_FILES['wpie_fields']['name'][$key],'type'=>$_FILES['wpie_fields']['type'][$key],'tmp_name'=>$_FILES['wpie_fields']['tmp_name'][$key],'error'=>$_FILES['wpie_fields']['error'][$key],'size'=>$_FILES['wpie_fields']['size'][$key]];$check=wp_check_filetype_and_ext($file['tmp_name'],$file['name']);if(!in_array($check['type']??'', ['image/jpeg','image/png','image/webp'],true)||$file['size']>8*1024*1024)wp_die(esc_html__('Envie JPG, PNG ou WEBP de até 8 MB.','wp-ingresso-evento'),400);$uploads[$key]=$file;}elseif($required)wp_die(esc_html__('Preencha todos os campos obrigatórios.','wp-ingresso-evento'),400);continue;}
             $v=$posted[$key]??'';if($type==='checkbox')$v=!empty($v)?'1':'';elseif($type==='textarea')$v=sanitize_textarea_field((string)$v);elseif($type==='email')$v=sanitize_email((string)$v);elseif($type==='url')$v=esc_url_raw((string)$v);else $v=sanitize_text_field((string)$v);
             if($required&&$v==='')wp_die(esc_html__('Preencha todos os campos obrigatórios.','wp-ingresso-evento'),400);
-            if($type==='select'&&$v!==''&&!in_array($v,array_map('trim',preg_split('/\\r?\\n/',(string)($field['options']??''))),true))wp_die(esc_html__('Selecione uma opção válida.','wp-ingresso-evento'),400);
+            if($type==='select'&&$v!==''&&!in_array($v,array_map('trim',preg_split('/\r?\n/',(string)($field['options']??''))),true))wp_die(esc_html__('Selecione uma opção válida.','wp-ingresso-evento'),400);
             if($type==='email'&&$v!==''&&!is_email($v))wp_die(esc_html__('Informe um e-mail válido.','wp-ingresso-evento'),400);
             if($type==='url'&&$v!==''&&!wp_http_validate_url($v))wp_die(esc_html__('Informe uma URL válida.','wp-ingresso-evento'),400);$values[$key]=$v;
         }
