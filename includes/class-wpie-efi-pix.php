@@ -47,7 +47,8 @@ final class WPIE_Efi_Pix {
         $admin = get_option('wpie_gateway_admin', []);
         $flags = is_array($admin) ? (array)($admin['efi'] ?? []) : [];
         return class_exists('Efi\\EfiPay')
-            && !empty($flags['enabled']) && !empty($flags['commercial_approved']) && !empty($flags['technical_approved'])
+            && !empty($flags['enabled']) && !empty($flags['commercial_approved']) && !empty($flags['technical_approved']) && !empty($flags['mtls_configured'])
+            && wp_parse_url(rest_url('wpie/v1/efi-webhook'), PHP_URL_SCHEME) === 'https'
             && !empty($profile['efi_client_id']) && !empty($profile['efi_client_secret'])
             && !empty($profile['efi_pix_key']) && !empty($profile['efi_certificate'])
             && strpos((string)$profile['efi_certificate'], 'PRIVATE KEY') !== false;
