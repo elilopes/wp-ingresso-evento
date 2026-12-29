@@ -24,6 +24,7 @@ function wp_remote_request($url, $args = []) {
 }
 function wp_remote_retrieve_response_code($response) { return $response['response']['code'] ?? 0; }
 function wp_remote_retrieve_body($response) { return $response['body'] ?? ''; }
+function is_wp_error($value) { return $value instanceof WP_Error; }
 class WP_Error {
     private $code; private $message;
     public function __construct($code, $message = '') { $this->code = $code; $this->message = $message; }
