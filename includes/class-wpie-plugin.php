@@ -57,7 +57,7 @@ final class WPIE_Plugin {
             'labels' => ['name' => __('Eventos', 'wp-ingresso-evento'), 'singular_name' => __('Evento', 'wp-ingresso-evento'), 'add_new_item' => __('Adicionar evento', 'wp-ingresso-evento')],
             'public' => true, 'show_in_rest' => true, 'has_archive' => true,
             'rewrite' => ['slug' => 'eventos'], 'menu_icon' => 'dashicons-tickets-alt',
-            'supports' => ['title', 'editor', 'thumbnail', 'excerpt', 'author'],
+            'supports' => ['title', 'thumbnail', 'excerpt', 'author'],
             'capability_type' => 'post', 'map_meta_cap' => true,
         ]);
         register_post_type('wpie_venue', [
@@ -213,6 +213,9 @@ final class WPIE_Plugin {
         update_post_meta($post_id, '_wpie_venue', sanitize_text_field($values['venue'] ?? ''));
         update_post_meta($post_id, '_wpie_address', sanitize_text_field($values['address'] ?? ''));
         update_post_meta($post_id, '_wpie_organizer_email', sanitize_email($values['organizer_email'] ?? ''));
+        remove_action('save_post_wpie_event', [$this, 'save_event_admin_fields'], 20);
+        wp_update_post(['ID' => $post_id, 'post_content' => sanitize_textarea_field($values['event_description'] ?? '')]);
+        add_action('save_post_wpie_event', [$this, 'save_event_admin_fields'], 20, 2);
 
         if (!empty($_FILES['wpie_admin_files']['name']) && is_array($_FILES['wpie_admin_files']['name'])) {
             require_once ABSPATH . 'wp-admin/includes/file.php';
