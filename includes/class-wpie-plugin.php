@@ -28,6 +28,12 @@ final class WPIE_Plugin {
         add_action('wp_enqueue_scripts', [$this, 'register_assets']);
         add_action('admin_post_wpie_submit_event', [$this, 'handle_event_submission']);
         add_action('admin_post_nopriv_wpie_submit_event', [$this, 'handle_event_submission']);
+        add_action('wp_ajax_wpie_venue_search', [$this, 'ajax_venue_search']);
+        add_action('wp_ajax_nopriv_wpie_venue_search', [$this, 'ajax_venue_search']);
+        add_action('wp_ajax_wpie_venue_save', [$this, 'ajax_venue_save']);
+        add_action('wp_ajax_nopriv_wpie_venue_save', [$this, 'ajax_venue_save']);
+        add_action('add_meta_boxes_wpie_venue', [$this, 'add_venue_meta_box']);
+        add_action('save_post_wpie_venue', [$this, 'save_venue_meta'], 10, 2);
         add_filter('the_content', [$this, 'append_event_details']);
     }
     public static function activate(): void { self::instance()->register_post_types(); WPIE_Commerce::activate(); flush_rewrite_rules(); }
@@ -40,6 +46,11 @@ final class WPIE_Plugin {
             'rewrite' => ['slug' => 'eventos'], 'menu_icon' => 'dashicons-tickets-alt',
             'supports' => ['title', 'editor', 'thumbnail', 'excerpt', 'author'],
             'capability_type' => 'post', 'map_meta_cap' => true,
+        ]);
+        register_post_type('wpie_venue', [
+            'labels' => ['name' => __('Locais cadastrados', 'wp-ingresso-evento'), 'singular_name' => __('Local cadastrado', 'wp-ingresso-evento'), 'add_new_item' => __('Adicionar local', 'wp-ingresso-evento'), 'edit_item' => __('Editar local', 'wp-ingresso-evento')],
+            'public' => false, 'show_ui' => true, 'show_in_menu' => 'edit.php?post_type=wpie_event', 'show_in_rest' => false,
+            'supports' => ['title'], 'capability_type' => 'post', 'map_meta_cap' => true,
         ]);
         register_post_type('wpie_ticket_type', [
             'labels' => ['name' => __('Tipos de ingresso', 'wp-ingresso-evento'), 'singular_name' => __('Tipo de ingresso', 'wp-ingresso-evento')],
@@ -187,18 +198,26 @@ final class WPIE_Plugin {
         <?php submit_button(); ?></form><p><?php esc_html_e('Shortcodes: [wpie_eventos], [wpie_cadastro_evento] e [wpie_area_usuario].', 'wp-ingresso-evento'); ?></p></div><?php
     }
     public function render_submission_form($atts = []): string {
-        $atts = shortcode_atts(['heading' => '', 'intro' => '', 'show_heading' => 'yes'], is_array($atts) ? $atts : [], 'wpie_cadastro_evento');
+        $atts = shortcode_atts(['heading' => '', 'intro' => '', 'show_heading' => 'yes', 'show_form' => 'yes', 'collapsible' => 'no', 'collapsed' => 'no'], is_array($atts) ? $atts : [], 'wpie_cadastro_evento');
         $heading = sanitize_text_field($atts['heading']);
         $intro = sanitize_textarea_field($atts['intro']);
         $show_heading = $atts['show_heading'] !== 'no';
+        $show_form = $atts['show_form'] !== 'no';
+        $collapsible = $atts['collapsible'] === 'yes';
+        $collapsed = $atts['collapsed'] === 'yes';
+        if (!$show_form) return '';
         $s=get_option('wpie_settings',[]);
         if(empty($s['submission_enabled']) || (isset($s['form_enabled']) && empty($s['form_enabled']))) return current_user_can('manage_options')?'<p>O cadastro de eventos ou o formulário está desabilitado nas configurações do plugin.</p>':'';
         wp_enqueue_style('wpie-public');$fields=$this->get_form_fields();$has_address=false;foreach($fields as $configured_field){if(($configured_field['key']??'')==='address'&&($configured_field['type']??'')==='text'){$has_address=true;break;}}if($has_address){wp_enqueue_style('wpie-map-picker');wp_enqueue_script('wpie-map-picker');}ob_start(); ?>
-        <?php if ($heading !== '' || $intro !== ''): ?><div class="wpie-builder-form"><?php if ($show_heading && $heading !== ''): ?><h2 class="wpie-builder-form-title"><?php echo esc_html($heading); ?></h2><?php endif; ?><?php if ($intro !== ''): ?><p class="wpie-builder-form-intro"><?php echo esc_html($intro); ?></p><?php endif; ?><?php endif; ?>
-        <form class="wpie-submission" method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+        <?php if ($collapsible): ?><details class="wpie-form-disclosure" <?php echo $collapsed?'':'open'; ?>><summary><?php echo esc_html($heading !== '' ? $heading : __('Cadastrar evento', 'wp-ingresso-evento')); ?></summary><div class="wpie-form-disclosure-content"><?php if ($intro !== ''): ?><p class="wpie-builder-form-intro"><?php echo esc_html($intro); ?></p><?php endif; ?><?php else: ?><?php if ($heading !== '' || $intro !== ''): ?><div class="wpie-builder-form"><?php if ($show_heading && $heading !== ''): ?><h2 class="wpie-builder-form-title"><?php echo esc_html($heading); ?></h2><?php endif; ?><?php if ($intro !== ''): ?><p class="wpie-builder-form-intro"><?php echo esc_html($intro); ?></p><?php endif; ?><?php endif; ?>
+        <form class="wpie-submission" data-venue-ajax="<?php echo esc_url(admin_url('admin-ajax.php')); ?>" data-venue-nonce="<?php echo esc_attr(wp_create_nonce('wpie_venue_directory')); ?>" method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
         <input type="hidden" name="action" value="wpie_submit_event"><?php wp_nonce_field('wpie_submit_event','wpie_nonce'); ?>
         <?php $section='';foreach($fields as $field):$key=$field['key'];$type=$field['type'];$label=$field['label'];$required=!empty($field['required']);if(($field['section']??'')!==$section){$section=(string)($field['section']??'');if($section!=='')echo '<h3>'.esc_html($section).'</h3>';}$name='wpie_fields['.$key.']';$options=preg_split('/\r?\n/',(string)($field['options']??'')); ?>
         <p class="wpie-field wpie-field-<?php echo esc_attr($type); ?>"><?php if($type==='checkbox'): ?><label><input type="checkbox" name="<?php echo esc_attr($name); ?>" value="1" <?php echo $required?'required':''; ?>> <?php echo esc_html($label); ?></label>
+        <?php elseif($key==='venue' && $type==='text'): ?>
+            <label for="wpie-event-venue"><?php echo esc_html($label); ?><?php echo $required?' *':''; ?></label>
+            <div class="wpie-venue-control"><input id="wpie-event-venue" name="<?php echo esc_attr($name); ?>" type="text" maxlength="255" autocomplete="off" list="wpie-venue-suggestions" <?php echo $required?'required':''; ?>><datalist id="wpie-venue-suggestions"></datalist><button type="button" class="wpie-venue-save-toggle" aria-expanded="false">Salvar local</button></div>
+            <div class="wpie-venue-save-panel" hidden><label for="wpie-venue-address">Endereço do local</label><input id="wpie-venue-address" type="text" maxlength="255" placeholder="Endereço completo do local"><button type="button" class="wpie-venue-save">Salvar no banco de locais</button><p class="wpie-venue-feedback" role="status" aria-live="polite"></p></div>
         <?php elseif($key==='address' && $type==='text'): ?>
             <div class="wpie-address-picker"><label for="wpie-event-address"><?php echo esc_html($label); ?><?php echo $required?' *':''; ?></label>
             <div class="wpie-address-control"><input id="wpie-event-address" name="<?php echo esc_attr($name); ?>" type="text" maxlength="255" <?php echo $required?'required':''; ?> autocomplete="street-address" value="">
@@ -208,8 +227,62 @@ final class WPIE_Plugin {
         <?php if($type==='textarea'): ?><textarea name="<?php echo esc_attr($name); ?>" rows="5" <?php echo $required?'required':''; ?>></textarea>
         <?php elseif($type==='select'): ?><select name="<?php echo esc_attr($name); ?>" <?php echo $required?'required':''; ?>><option value="">Selecione</option><?php foreach($options as $option){$option=trim($option);if($option!=='')echo '<option value="'.esc_attr($option).'">'.esc_html($option).'</option>'; } ?></select>
         <?php else: ?><input name="<?php echo esc_attr($name); ?>" type="<?php echo esc_attr($type); ?>" <?php echo $type==='file'?'accept="image/jpeg,image/png,image/webp"':''; ?> <?php echo $required?'required':''; ?> <?php echo in_array($type,['text','email','tel','url'],true)?'maxlength="255"':''; ?>><?php endif; ?></label><?php endif; ?></p>
-        <?php endforeach; ?><p><button type="submit"><?php esc_html_e('Enviar evento para cadastro','wp-ingresso-evento'); ?></button></p></form><?php if ($heading !== '' || $intro !== ''): ?></div><?php endif; ?><?php return (string)ob_get_clean();
+        <?php endforeach; ?><p><button type="submit"><?php esc_html_e('Enviar evento para cadastro','wp-ingresso-evento'); ?></button></p></form><?php if ($collapsible): ?></div></details><?php else: ?><?php if ($heading !== '' || $intro !== ''): ?></div><?php endif; ?><?php endif; ?><?php return (string)ob_get_clean();
     }
+    public function add_venue_meta_box(): void {
+        add_meta_box('wpie_venue_address', __('Endereço do local', 'wp-ingresso-evento'), function($post) {
+            wp_nonce_field('wpie_save_venue_meta', 'wpie_venue_meta_nonce');
+            echo '<p><label for="wpie_venue_address_field">' . esc_html__('Endereço completo', 'wp-ingresso-evento') . '</label></p>';
+            echo '<input class="widefat" id="wpie_venue_address_field" name="wpie_venue_address" value="' . esc_attr($post->post_content) . '" />';
+        }, 'wpie_venue', 'normal', 'high');
+    }
+    public function save_venue_meta(int $post_id, $post): void {
+        if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) return;
+        if (!isset($_POST['wpie_venue_meta_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['wpie_venue_meta_nonce'])), 'wpie_save_venue_meta')) return;
+        if (!current_user_can('edit_post', $post_id)) return;
+        $address = isset($_POST['wpie_venue_address']) ? sanitize_text_field(wp_unslash($_POST['wpie_venue_address'])) : '';
+        remove_action('save_post_wpie_venue', [$this, 'save_venue_meta'], 10);
+        wp_update_post(['ID' => $post_id, 'post_content' => $address]);
+        add_action('save_post_wpie_venue', [$this, 'save_venue_meta'], 10, 2);
+    }
+    private function venue_request_allowed(string $scope, int $limit): bool {
+        $ip = isset($_SERVER['REMOTE_ADDR']) ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR'])) : 'unknown';
+        $key = 'wpie_venue_' . $scope . '_' . hash('sha256', $ip);
+        $count = (int) get_transient($key);
+        if ($count >= $limit) return false;
+        set_transient($key, $count + 1, HOUR_IN_SECONDS);
+        return true;
+    }
+    public function ajax_venue_search(): void {
+        check_ajax_referer('wpie_venue_directory', 'nonce');
+        if (!$this->venue_request_allowed('search', 90)) wp_send_json_error(['message' => __('Muitas consultas. Tente novamente em alguns minutos.', 'wp-ingresso-evento')], 429);
+        $term = isset($_GET['term']) ? sanitize_text_field(wp_unslash($_GET['term'])) : '';
+        if (mb_strlen($term) < 2) wp_send_json_success([]);
+        $statuses = ['publish'];
+        if (is_user_logged_in()) $statuses[] = 'pending';
+        $query = new WP_Query(['post_type' => 'wpie_venue', 'post_status' => $statuses, 'posts_per_page' => 10, 's' => $term, 'orderby' => 'title', 'order' => 'ASC', 'no_found_rows' => true]);
+        $items = [];
+        foreach ($query->posts as $venue) {
+            if ($venue->post_status === 'pending' && (int) $venue->post_author !== get_current_user_id()) continue;
+            $items[] = ['name' => get_the_title($venue), 'address' => $venue->post_content];
+        }
+        wp_send_json_success($items);
+    }
+    public function ajax_venue_save(): void {
+        check_ajax_referer('wpie_venue_directory', 'nonce');
+        if (!$this->venue_request_allowed('save', 10)) wp_send_json_error(['message' => __('Limite de cadastros atingido. Tente novamente mais tarde.', 'wp-ingresso-evento')], 429);
+        $name = isset($_POST['name']) ? sanitize_text_field(wp_unslash($_POST['name'])) : '';
+        $address = isset($_POST['address']) ? sanitize_text_field(wp_unslash($_POST['address'])) : '';
+        if (mb_strlen($name) < 2 || mb_strlen($address) < 5) wp_send_json_error(['message' => __('Informe o nome e o endereço completo do local.', 'wp-ingresso-evento')], 400);
+        $existing = get_posts(['post_type' => 'wpie_venue', 'post_status' => ['publish','pending'], 'title' => $name, 'posts_per_page' => 20]);
+        foreach ($existing as $venue) {
+            if (mb_strtolower(trim($venue->post_content)) === mb_strtolower(trim($address))) wp_send_json_success(['message' => __('Este local já está cadastrado.', 'wp-ingresso-evento'), 'name' => get_the_title($venue), 'address' => $venue->post_content, 'existing' => true]);
+        }
+        $id = wp_insert_post(['post_type' => 'wpie_venue', 'post_status' => 'pending', 'post_title' => $name, 'post_content' => $address, 'post_author' => get_current_user_id()], true);
+        if (is_wp_error($id)) wp_send_json_error(['message' => __('Não foi possível salvar o local.', 'wp-ingresso-evento')], 500);
+        wp_send_json_success(['message' => __('Local salvo e enviado para aprovação. Após aprovado, ficará disponível para futuras pesquisas.', 'wp-ingresso-evento'), 'name' => $name, 'address' => $address]);
+    }
+
     public function handle_event_submission(): void {
         if(!isset($_POST['wpie_nonce'])||!wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['wpie_nonce'])),'wpie_submit_event'))wp_die(esc_html__('Solicitação inválida.','wp-ingresso-evento'),403);
         $settings=get_option('wpie_settings',[]);
