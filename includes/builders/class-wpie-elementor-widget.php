@@ -12,9 +12,9 @@ final class WPIE_Elementor_Form_Widget extends \Elementor\Widget_Base {
         $this->add_control('heading', ['label' => __('Título', 'wp-ingresso-evento'), 'type' => \Elementor\Controls_Manager::TEXT, 'default' => '']);
         $this->add_control('intro', ['label' => __('Texto introdutório', 'wp-ingresso-evento'), 'type' => \Elementor\Controls_Manager::TEXTAREA, 'default' => '']);
         $this->add_control('show_heading', ['label' => __('Exibir título', 'wp-ingresso-evento'), 'type' => \Elementor\Controls_Manager::SWITCHER, 'default' => 'yes']);
-        $this->add_control('show_form', ['label' => __('Exibir formulário completo', 'wp-ingresso-evento'), 'type' => \\Elementor\\Controls_Manager::SWITCHER, 'default' => 'yes']);
-        $this->add_control('collapsible', ['label' => __('Formulário retrátil', 'wp-ingresso-evento'), 'type' => \\Elementor\\Controls_Manager::SWITCHER, 'default' => '']);
-        $this->add_control('collapsed', ['label' => __('Iniciar recolhido', 'wp-ingresso-evento'), 'type' => \\Elementor\\Controls_Manager::SWITCHER, 'default' => '']);
+        $this->add_control('show_form', ['label' => __('Exibir formulário completo', 'wp-ingresso-evento'), 'type' => \Elementor\Controls_Manager::SWITCHER, 'default' => 'yes']);
+        $this->add_control('collapsible', ['label' => __('Formulário retrátil', 'wp-ingresso-evento'), 'type' => \Elementor\Controls_Manager::SWITCHER, 'default' => '']);
+        $this->add_control('collapsed', ['label' => __('Iniciar recolhido', 'wp-ingresso-evento'), 'type' => \Elementor\Controls_Manager::SWITCHER, 'default' => '']);
         $this->end_controls_section();
     }
 
