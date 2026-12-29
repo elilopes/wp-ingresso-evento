@@ -17,14 +17,14 @@ final class WPIE_Elementor_Form_Widget extends \Elementor\Widget_Base {
 
     protected function render() {
         $settings = $this->get_settings_for_display();
-        echo '<div class="wpie-builder-form">';
-        if (($settings['show_heading'] ?? 'yes') === 'yes' && !empty($settings['heading'])) {
-            echo '<h2 class="wpie-builder-form-title">' . esc_html($settings['heading']) . '</h2>';
-        }
-        if (!empty($settings['intro'])) {
-            echo '<p class="wpie-builder-form-intro">' . esc_html($settings['intro']) . '</p>';
-        }
-        echo do_shortcode('[wpie_cadastro_evento]');
-        echo '</div>';
+        $shortcode = sprintf('[wpie_cadastro_evento heading="%s" intro="%s" show_heading="%s" show_form="%s" collapsible="%s" collapsed="%s"]',
+            esc_attr(sanitize_text_field($settings['heading'] ?? '')),
+            esc_attr(sanitize_textarea_field($settings['intro'] ?? '')),
+            ($settings['show_heading'] ?? 'yes') === 'yes' ? 'yes' : 'no',
+            ($settings['show_form'] ?? 'yes') === 'yes' ? 'yes' : 'no',
+            ($settings['collapsible'] ?? '') === 'yes' ? 'yes' : 'no',
+            ($settings['collapsed'] ?? '') === 'yes' ? 'yes' : 'no'
+        );
+        echo do_shortcode($shortcode);
     }
 }
