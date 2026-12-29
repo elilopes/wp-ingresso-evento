@@ -1,0 +1,96 @@
+<?php
+/**
+ * Deterministic WEpayments adapter smoke tests.
+ * These tests stub WordPress HTTP and NEVER contact a payment provider.
+ */
+define('ABSPATH', __DIR__);
+define('MINUTE_IN_SECONDS', 60);
+function __($s, $domain = null) { return $s; }
+function absint($v) { return abs((int)$v); }
+function sanitize_text_field($v) { return trim(strip_tags((string)$v)); }
+function sanitize_email($v) { return filter_var((string)$v, FILTER_SANITIZE_EMAIL); }
+function wp_json_encode($v) { return json_encode($v); }
+function rest_url($path = '') { return 'https://sandbox.example.test/wp-json/' . ltrim($path, '/'); }
+function get_option($key, $default = false) { return $GLOBALS['wp_options'][$key] ?? $default; }
+function update_option($key, $value, $autoload = null) { $GLOBALS['wp_options'][$key] = $value; return true; }
+function get_post_meta($id, $key, $single = false) { return $GLOBALS['post_meta'][$id][$key] ?? ''; }
+function update_post_meta($id, $key, $value) { $GLOBALS['post_meta'][$id][$key] = $value; return true; }
+function get_post_type($id) { return $id === 77 ? 'wpie_order' : false; }
+function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
+function wp_remote_request($url, $args = []) {
+    $GLOBALS['http_calls'][] = ['url' => $url, 'args' => $args];
+    $next = array_shift($GLOBALS['http_responses']);
+    return $next ?? ['response' => ['code' => 200], 'body' => '{}'];
+}
+function wp_remote_retrieve_response_code($response) { return $response['response']['code'] ?? 0; }
+function wp_remote_retrieve_body($response) { return $response['body'] ?? ''; }
+class WP_Error {
+    private $code; private $message;
+    public function __construct($code, $message = '') { $this->code = $code; $this->message = $message; }
+    public function get_error_code() { return $this->code; }
+    public function get_error_message() { return $this->message; }
+}
+class WPIE_Gateway_Admin {
+    public static function platform_credential($provider, $field) { return $GLOBALS['credentials'][$field] ?? ''; }
+}
+require dirname(__DIR__) . '/includes/class-wpie-wepayments.php';
+
+function check($condition, $message) {
+    if (!$condition) { fwrite(STDERR, "FAIL: {$message}\n"); exit(1); }
+    echo "PASS: {$message}\n";
+}
+function response($payload, $code = 200) {
+    return ['response' => ['code' => $code], 'body' => json_encode($payload)];
+}
+
+$GLOBALS['credentials'] = ['api_key' => 'sandbox-key', 'webhook_secret' => 'sandbox-secret'];
+$GLOBALS['wp_options'] = ['wpie_gateway_admin' => ['wepayments' => [
+    'enabled' => 1, 'commercial_approved' => 1, 'technical_approved' => 1,
+    'multi_organizer_authorized' => 1, 'merchant_model_confirmed' => 1,
+    'wallet_settlement_confirmed' => 1, 'webhook_registered' => 1,
+    'payout_authorized' => 1, 'environment' => 'sandbox'
+]]];
+$GLOBALS['post_meta'] = [];
+$GLOBALS['http_calls'] = [];
+$GLOBALS['http_responses'] = [];
+
+$timestamp = (string) time();
+$raw = '{"event":"payin"}';
+$signature = hash_hmac('sha256', $raw . $timestamp, 'sandbox-secret');
+check(WPIE_WEPayments::verify_webhook($raw, $timestamp, $signature), 'HMAC accepts valid raw-body + timestamp signature');
+check(!WPIE_WEPayments::verify_webhook($raw, $timestamp, strtoupper($signature) . '00'), 'HMAC rejects altered signature');
+check(!WPIE_WEPayments::verify_webhook($raw, (string)(time() - 301), hash_hmac('sha256', $raw . (string)(time() - 301), 'sandbox-secret')), 'HMAC rejects timestamps outside five-minute window');
+check(!WPIE_WEPayments::verify_webhook('', $timestamp, $signature), 'HMAC rejects empty body');
+
+$GLOBALS['http_responses'][] = response([
+    'id' => 501, 'payment_page' => 'https://sandbox.example.test/pay/501',
+    'invoice' => 'WPIE-77', 'amount' => 2500, 'merchant' => ['id' => 12],
+    'status' => ['name' => 'Created']
+]);
+$payin = WPIE_WEPayments::create_payin(77, 12, 'Comprador Teste', 'buyer@example.test', '12345678901', 2500);
+check(is_array($payin) && (int)$payin['id'] === 501, 'Payin accepts matching sandbox response');
+$last = end($GLOBALS['http_calls']);
+$payload = json_decode($last['args']['body'] ?? '{}', true);
+check(str_ends_with($last['url'], '/v2/payin/payments'), 'Payin uses documented create endpoint');
+check(($payload['amount'] ?? null) === 2500 && ($payload['merchant_id'] ?? null) === 12, 'Payin sends amount in cents and selected merchant');
+check(($GLOBALS['post_meta'][77]['_wpie_wepayments_charge_id'] ?? 0) === 501, 'Payin stores provider charge ID against order');
+
+$GLOBALS['http_responses'][] = response(['id' => 901, 'status' => ['name' => 'Created']]);
+$payout = WPIE_WEPayments::create_payout(77, 12, 1250, 'Beneficiario Teste', '12345678901', 'teste@example.test');
+check(is_array($payout) && (int)$payout['id'] === 901, 'Payout accepts provider transfer ID');
+$last = end($GLOBALS['http_calls']);
+$payload = json_decode($last['args']['body'] ?? '{}', true);
+check(str_ends_with($last['url'], '/v2/payout/transfers'), 'Payout uses documented create endpoint');
+check(($payload['amount'] ?? null) === 12.5, 'Payout sends amount in decimal currency units');
+$call_count = count($GLOBALS['http_calls']);
+$duplicate = WPIE_WEPayments::create_payout(77, 12, 1250, 'Beneficiario Teste', '12345678901', 'teste@example.test');
+check($duplicate instanceof WP_Error && $duplicate->get_error_code() === 'wpie_wepayments_payout_duplicate', 'Payout duplicate is blocked before another API request');
+check(count($GLOBALS['http_calls']) === $call_count, 'Duplicate Payout does not call provider again');
+
+$GLOBALS['http_responses'][] = response(['id' => 901, 'status' => ['id' => 3, 'name' => 'Paid']]);
+$lookup = WPIE_WEPayments::get_payout(901);
+check(is_array($lookup) && (int)$lookup['id'] === 901, 'Payout status lookup returns provider response');
+$last = end($GLOBALS['http_calls']);
+check(str_ends_with($last['url'], '/v2/payout/payments/901'), 'Payout lookup uses documented unique-payment endpoint');
+
+echo "All WEpayments deterministic smoke tests passed. No external API was contacted.\n";

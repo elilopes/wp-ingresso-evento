@@ -24,5 +24,7 @@ jobs:
         run: composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
       - name: PHP syntax check
         run: find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l
+      - name: WEpayments deterministic adapter tests
+        run: php tests/wepayments-adapter-smoke.php
       - name: JavaScript syntax check
         run: node --check assets/js/commerce.js
