@@ -595,7 +595,12 @@ final class WPIE_Commerce {
         }
         if ($payment_method === 'pix_manual') {
             $profiles = get_user_meta((int)$event->post_author, '_wpie_receiver_profiles', true);
-            $pix = is_array($profiles) ? ($profiles['mercadopago'] ?? []) : [];
+            if (!is_array($profiles)) { $profiles = []; }
+            $event_profiles = get_post_meta($event_id, '_wpie_receiver_profiles', true);
+            if (is_array($event_profiles) && is_array($event_profiles['mercadopago'] ?? null)) {
+                $profiles['mercadopago'] = array_merge((array)($profiles['mercadopago'] ?? []), array_filter($event_profiles['mercadopago'], static fn($value) => $value !== '' && $value !== null));
+            }
+            $pix = (array)($profiles['mercadopago'] ?? []);
             $pix_key = trim((string)($pix['pix_key'] ?? '')); $pix_name = trim((string)($pix['pix_name'] ?? '')); $pix_city = trim((string)($pix['pix_city'] ?? ''));
             if ($pix_key === '' || $pix_name === '' || $pix_city === '') {
                 $this->release_inventory($event_id,$items); if ($discounted_quantity > 0) { $this->release_discount_inventory($event_id,$discount_code_key,$discounted_quantity); }
@@ -608,7 +613,11 @@ final class WPIE_Commerce {
 
         if ($payment_method === 'celcoin_itp') {
             $profiles = get_user_meta((int)$event->post_author, '_wpie_receiver_profiles', true);
-            $receiver = is_array($profiles) ? ($profiles['celcoin_itp'] ?? []) : [];
+            $receiver = is_array($profiles) ? (array)($profiles['celcoin_itp'] ?? []) : [];
+            $event_profiles = get_post_meta($event_id, '_wpie_receiver_profiles', true);
+            if (is_array($event_profiles) && is_array($event_profiles['celcoin_itp'] ?? null)) {
+                $receiver = array_merge($receiver, array_filter($event_profiles['celcoin_itp'], static fn($value) => $value !== '' && $value !== null));
+            }
             foreach (['itp_cpf_cnpj','itp_name','itp_pix_key','itp_account_type','itp_ispb','itp_issuer','itp_account_number'] as $field) { $receiver[$field] = WPIE_Celcoin_ITP::decrypt((string)($receiver[$field] ?? '')); }
             $buyer_cpf = sanitize_text_field(wp_unslash($_POST['buyer_cpf'] ?? ''));
             $itp_url = WPIE_Celcoin_ITP::create_payment($order_id, $buyer_cpf, $receiver, $face_total + $fee_total);
