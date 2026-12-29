@@ -253,3 +253,18 @@ O retorno do navegador e o webhook **não confirmam o pedido por si só**. O web
 **Recebimento e taxa:** a iniciação direciona o valor integral à chave Pix do organizador. A API ITP não executa split neste fluxo; a taxa da plataforma fica registrada para conciliação/repasse posterior. Não há retenção automática da taxa.
 
 **Homologação:** a Efí informa que o sandbox de iniciação Pix por chave aceita somente a chave de teste `[email protected]`; outros valores podem resultar em HTTP 422. É necessário cadastrar credenciais e certificado reais de homologação e testar autorização, retorno, webhook HMAC, consulta, rejeição, expiração, duplicidade e conciliação antes de marcar a homologação técnica como concluída. O adaptador está implementado no código, mas não foi possível executar uma transação real neste ambiente sem as credenciais e o certificado da conta Efí.
+
+
+## Gateways — blocos recolhidos
+
+Na tela **Eventos → Gateways e recebimentos**, cada provedor possui um bloco independente **Exibir/Ocultar**. Todos os blocos começam recolhidos, inclusive os parceiros Open Finance. Abrir ou recolher um bloco não altera credenciais nem habilitação.
+
+## WEpayments — Payin/Payout convencional
+
+O adaptador convencional WEpayments é independente dos adaptadores Open Finance/ITP. O Payin Pix usa `POST /v2/payin/payments`, `merchant_id`, invoice vinculada ao pedido, valor em centavos e página de pagamento hospedada. O webhook usa HMAC-SHA256 sobre corpo bruto + timestamp, tolerância de cinco minutos e comparação em tempo constante; após validar a assinatura, o plugin consulta `GET /v2/payin/payments/{id}` e só confirma o pedido em status **CREDITED (4)** com invoice, merchant e valor integral correspondentes. PAID (3) é intermediário e não emite ingresso.
+
+O adaptador disponibiliza a operação explícita de Payout Pix via `POST /v2/payout/transfers`, mas ela não é disparada automaticamente pela venda de ingressos e exige autorização contratual específica.
+
+**Bloqueios intencionais:** checkout permanece desabilitado até confirmação formal de autorização multi-organizador, modelo de merchants/submerchants, titularidade das wallets e regras de liquidação, além de credenciais, webhook e homologação. Cada organizador informa o Merchant ID aprovado em **Meus dados → Recebimentos**. `merchant_id` seleciona a conta da transação; não é split. A taxa de serviço não é considerada retida ou dividida automaticamente.
+
+Documentação: [WEpayments API](https://docs.wepayout.co/), [Create Charge](https://docs.wepayout.co/api-reference/cash-in/payin/create-charge), [Get Unique Charge](https://docs.wepayout.co/api-reference/cash-in/payin/get-unique-charge), [Payin Status Flow](https://docs.wepayout.co/cash-in/status-flow), [Create Transfer](https://docs.wepayout.co/api-reference/cash-out/payout/create-transfer), [Webhook Signature](https://docs.wepayout.co/concepts/webhooks).

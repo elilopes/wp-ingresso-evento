@@ -21,8 +21,9 @@ final class WPIE_Gateway_Admin {
         'efi' => 'Efí Bank — Pix imediato',
         'openpix' => 'OpenPix / Woovi — Pix imediato',
         'trio' => 'Trio — Pix com split multi-organizador',
+        'wepayments' => 'WEpayments — Payin/Payout convencional',
     ];
-    private const LIVE_ADAPTERS = ['mercadopago','picpay','infinitepay','stone','paypal','efi','openpix'];
+    private const LIVE_ADAPTERS = ['mercadopago','picpay','infinitepay','stone','paypal','efi','openpix','wepayments'];
 
     public function __construct() {
         add_action('admin_menu', [$this, 'admin_menu'], 30);
@@ -88,9 +89,10 @@ final class WPIE_Gateway_Admin {
         echo '<h2>' . esc_html__('Taxa da plataforma', 'wp-ingresso-evento') . '</h2><p><input type="number" min="0" max="100" step="0.01" name="service_fee_value" value="' . esc_attr($fee['service_fee_value'] ?? 0) . '"> ';
         echo '<select name="service_fee_type"><option value="percent" ' . selected($fee['service_fee_type'] ?? 'percent', 'percent', false) . '>% sobre o valor do ingresso/mesa</option><option value="fixed" ' . selected($fee['service_fee_type'] ?? 'percent', 'fixed', false) . '>Valor fixo em reais por unidade</option></select></p>';
         foreach (self::PROVIDERS as $key => $name) {
-            if ($key === 'efi_open_finance') { continue; } // Configured in the dedicated Open Finance partner section.
+            if ($key === 'efi_open_finance') { continue; }
             $p = $s[$key] ?? [];
-            echo '<hr><h2>' . esc_html($name) . '</h2>';
+            echo '<details class="wpie-gateway-partner" style="margin:12px 0;border:1px solid #c3c4c7;background:#fff;padding:0 14px;">';
+            echo '<summary style="cursor:pointer;padding:14px 0;font-weight:600;">' . esc_html($name) . ' <span style="font-weight:400;color:#646970;">— Exibir/Ocultar</span></summary><div class="wpie-gateway-partner-fields">';
             echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][commercial_approved]" value="1" ' . checked(!empty($p['commercial_approved']), true, false) . '> Credenciamento comercial aprovado pelo provedor</label></p>';
             echo '<p><label>Ambiente <select name="providers[' . esc_attr($key) . '][environment]"><option value="sandbox" ' . selected($p['environment'] ?? 'sandbox', 'sandbox', false) . '>Sandbox / testes</option><option value="production" ' . selected($p['environment'] ?? 'sandbox', 'production', false) . '>Produção</option></select></label></p>';
             if (in_array($key, ['picpay','infinitepay','stone','paypal','efi'], true)) {
@@ -106,9 +108,19 @@ final class WPIE_Gateway_Admin {
             $adapter = in_array($key, self::LIVE_ADAPTERS, true);
             echo '<p><label><input type="checkbox" name="providers[' . esc_attr($key) . '][enabled]" value="1" ' . checked(!empty($p['enabled']), true, false) . ' ' . disabled(!$adapter, true, false) . '> Habilitar este gateway para novas vendas</label></p>';
             $ready = $adapter && !empty($p['enabled']) && !empty($p['commercial_approved']) && !empty($p['technical_approved']);
+            if ($key === 'wepayments') { $ready = $ready && !empty($p['multi_organizer_authorized']) && !empty($p['merchant_model_confirmed']) && !empty($p['wallet_settlement_confirmed']) && !empty($p['api_key']) && !empty($p['webhook_secret']); }
             echo '<p><strong>' . ($adapter ? esc_html__('Adaptador de checkout presente no código', 'wp-ingresso-evento') : esc_html__('Adaptador de checkout ainda não implementado', 'wp-ingresso-evento')) . '</strong> — ';
             echo ($ready ? '<span style="color:green">Gateway habilitado no painel. Execute a homologação ponta a ponta antes de operar em produção.</span>' : '<span style="color:#996800">Não habilitado para vendas até cumprir os requisitos.</span>') . '</p>';
             echo '<p><label><input type="checkbox" disabled ' . checked($ready && $adapter, true, false) . '> Disponível no checkout (controle automático; não pode ser forçado manualmente)</label></p>';
+            if ($key === 'wepayments') {
+                echo '<p class="description">' . esc_html__('API convencional separada de Open Finance: Payin Pix via POST /v2/payin/payments e Payout Pix via POST /v2/payout/transfers. merchant_id seleciona a conta da transação; não representa split.', 'wp-ingresso-evento') . '</p>';
+                foreach (['multi_organizer_authorized'=>'WEpayments autorizou formalmente operação multi-organizador/submerchants','merchant_model_confirmed'=>'Modelo de merchants/submerchants e titularidade das contas recebedoras confirmados','wallet_settlement_confirmed'=>'Titularidade das wallets e regras de liquidação/saque confirmadas','payout_authorized'=>'Payout autorizado contratualmente para repasses'] as $gate => $label) {
+                    echo '<p><label><input type="checkbox" name="providers[wepayments][' . esc_attr($gate) . ']" value="1" ' . checked(!empty($p[$gate]), true, false) . '> ' . esc_html($label) . '</label></p>';
+                }
+                echo '<p class="description">' . esc_html__('Checkout bloqueado até confirmar autorização multi-organizador, modelo de merchants e liquidação das wallets, credenciais e homologação. Payout exige autorização específica. Sem split presumido.', 'wp-ingresso-evento') . '</p>';
+                echo '<p><strong>Webhook:</strong> <code>' . esc_html(rest_url('wpie/v1/wepayments-webhook')) . '</code></p>';
+            }
+            echo '</div></details>';
         }
         echo '<p class="description">' . esc_html__('A aprovação comercial não substitui a homologação técnica. Asaas, PagBank e Pagar.me legado continuam indisponíveis. PicPay, InfinitePay, Stone e PayPal exigem credenciais próprias do organizador e confirmação real por API; a habilitação administrativa não substitui homologação do contrato. Ton permanece indisponível por falta de API pública de checkout documentada.', 'wp-ingresso-evento') . '</p>';
         echo '<hr><h2>' . esc_html__('URLs de notificação dos gateways', 'wp-ingresso-evento') . '</h2>';
@@ -125,7 +137,7 @@ final class WPIE_Gateway_Admin {
         echo '<p>' . esc_html__('Parceiro implementado: Celcoin — Open Finance as a Service / Pagamento Instantâneo ITP com redirecionamento. O checkout só é liberado após credenciais, contrato, brandId, URL de retorno registrada e segredo de webhook.', 'wp-ingresso-evento') . '</p>';
         $of = get_option('wpie_open_finance', []); if (!is_array($of)) { $of = []; }
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="wpie_save_open_finance">'; wp_nonce_field('wpie_save_open_finance');
-        echo '<details class="wpie-open-finance-partner" open><summary><strong>Celcoin — Open Finance ITP</strong><span class="wpie-disclosure-label"></span></summary><div class="wpie-open-finance-fields">';
+        echo '<details class="wpie-open-finance-partner"><summary><strong>Celcoin — Open Finance ITP</strong><span class="wpie-disclosure-label"></span></summary><div class="wpie-open-finance-fields">';
         echo '<p><label>Ambiente <select name="environment"><option value="sandbox" ' . selected($of['environment'] ?? 'sandbox','sandbox',false) . '>Sandbox</option><option value="production" ' . selected($of['environment'] ?? 'sandbox','production',false) . '>Produção</option></select></label></p>';
         echo '<p><label>Client ID<br><input class="regular-text" type="password" autocomplete="new-password" name="client_id" value="" placeholder="' . esc_attr(!empty($of['client_id']) ? 'Credencial salva — deixe vazio para manter' : 'Client ID Celcoin') . '"></label></p>';
         echo '<p><label>Client Secret<br><input class="regular-text" type="password" autocomplete="new-password" name="client_secret" value="" placeholder="' . esc_attr(!empty($of['client_secret']) ? 'Credencial salva — deixe vazio para manter' : 'Client Secret Celcoin') . '"></label></p>';
@@ -388,6 +400,10 @@ final class WPIE_Gateway_Admin {
                 'technical_approved' => !empty($raw['technical_approved']) ? 1 : 0,
                 'enabled' => !empty($raw['enabled']) ? 1 : 0,
                 'mtls_configured' => ($key === 'efi' && !empty($raw['mtls_configured'])) ? 1 : 0,
+                'multi_organizer_authorized' => ($key === 'wepayments' && !empty($raw['multi_organizer_authorized'])) ? 1 : 0,
+                'merchant_model_confirmed' => ($key === 'wepayments' && !empty($raw['merchant_model_confirmed'])) ? 1 : 0,
+                'wallet_settlement_confirmed' => ($key === 'wepayments' && !empty($raw['wallet_settlement_confirmed'])) ? 1 : 0,
+                'payout_authorized' => ($key === 'wepayments' && !empty($raw['payout_authorized'])) ? 1 : 0,
                 'environment' => (($raw['environment'] ?? '') === 'production') ? 'production' : 'sandbox',
             ];
             foreach (['client_id','client_secret','api_key','webhook_secret','platform_account_id'] as $field) {
@@ -448,6 +464,7 @@ final class WPIE_Gateway_Admin {
             $profile = is_array($profiles[$key] ?? null) ? $profiles[$key] : [];
             $html .= '<fieldset><legend>' . esc_html($name) . '</legend>';
             $fields = ['account_id' => 'ID da conta recebedora', 'recipient_id' => 'ID do recebedor / wallet ID / recipient ID', 'account_email' => 'E-mail da conta (identificação)', 'pix_key' => 'Chave Pix para recebimento manual', 'pix_name' => 'Nome do titular da chave Pix', 'pix_city' => 'Cidade do recebedor'];
+            if ($key === 'wepayments') { $fields = ['account_id'=>'WEpayments Merchant ID (conta do organizador/submerchant)']; }
             if ($key === 'picpay') { $fields = ['picpay_client_id'=>'PicPay Client ID', 'picpay_client_secret'=>'PicPay Client Secret', 'picpay_seller_token'=>'PicPay x-seller-token (webhook)']; }
             if ($key === 'infinitepay') { $fields = ['infinitepay_handle'=>'InfiniteTag (sem $)', 'infinitepay_api_key'=>'InfinitePay API Key (obrigatória para link de uso único e expiração)']; }
             if ($key === 'stone') { $fields = ['stone_secret_key'=>'Stone/Pagar.me Secret Key']; }

@@ -13,6 +13,7 @@ final class WPIE_Plugin {
         require_once WPIE_PATH . 'includes/class-wpie-celcoin-itp.php';
         require_once WPIE_PATH . 'includes/class-wpie-efi-open-finance.php';
         require_once WPIE_PATH . 'includes/class-wpie-trio.php';
+        require_once WPIE_PATH . 'includes/class-wpie-wepayments.php';
         require_once WPIE_PATH . 'includes/class-wpie-efi-pix.php';
         require_once WPIE_PATH . 'includes/class-wpie-openpix.php';
         require_once WPIE_PATH . 'includes/class-wpie-extra-gateways.php';
