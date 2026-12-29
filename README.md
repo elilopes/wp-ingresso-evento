@@ -2,6 +2,12 @@
 
 Plugin WordPress para gestão de eventos, venda de ingressos e mesas, gateways de pagamento, taxa de serviço e check-in por QR Code.
 
+## Formulário configurável de cadastro de eventos
+
+O administrador configura os campos do formulário em **Eventos → Configurações**. O construtor permite criar campos personalizados, agrupá-los em seções, ordenar, definir obrigatoriedade e escolher tipos de entrada. O shortcode `[wpie_cadastro_evento]` renderiza a configuração ativa.
+
+No campo padrão **Endereço**, o organizador pode abrir o mapa, selecionar um ponto e preencher o endereço em texto por geocodificação reversa. O mapa usa Leaflet, os tiles do OpenStreetMap e o serviço Nominatim; latitude/longitude são usadas somente na consulta e não são gravadas no campo de endereço. A localização do dispositivo é opcional e só é solicitada quando a pessoa aciona **Minha localização**. Os dados do endereço retornado dependem da cobertura cartográfica disponível no ponto selecionado.
+
 ## Eventos, ingressos e pedidos
 
 - O organizador configura cada evento para vender ingressos, mesas ou ambos.
