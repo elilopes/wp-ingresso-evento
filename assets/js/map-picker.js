@@ -25,7 +25,7 @@
         a.state, a.postcode, a.country].filter(Boolean).join(', ');
     }
     async function resolvePoint(latlng) {
-      const currentRequest = ++requestNumber;
+      const currentRequest = requestNumber;
       setStatus('Identificando o endereço do ponto selecionado…', true);
       try {
         const url = new URL('https://nominatim.openstreetmap.org/reverse');
@@ -51,6 +51,7 @@
       }
     }
     function addMarker(latlng) {
+      requestNumber++;
       if (marker) marker.setLatLng(latlng);
       else marker = window.L.marker(latlng).addTo(map);
       queuedPoint = latlng;
