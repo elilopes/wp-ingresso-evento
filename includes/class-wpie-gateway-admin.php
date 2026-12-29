@@ -16,7 +16,7 @@ final class WPIE_Gateway_Admin {
         'stone' => 'Stone / Pagar.me v5',
         'paypal' => 'PayPal Checkout',
         'ton' => 'Ton (sem API pública de checkout confirmada)',
-        'celcoin_itp' => 'Celcoin Open Finance (ITP)',
+        'celcoin_itp' => 'Celcoin Open Finance (ITP)',\n        'efi_open_finance' => 'Efí Bank — Open Finance (ITP)',
         'efi' => 'Efí Bank — Pix imediato',
         'openpix' => 'OpenPix / Woovi — Pix imediato',
     ];
@@ -334,10 +334,10 @@ final class WPIE_Gateway_Admin {
             if ($key === 'paypal') { $fields = ['paypal_client_id'=>'PayPal REST Client ID','paypal_client_secret'=>'PayPal REST Secret','paypal_webhook_id'=>'PayPal Webhook ID (configurado no painel PayPal)']; }
             if ($key === 'efi') { $fields = ['efi_client_id'=>'Efí Client ID','efi_client_secret'=>'Efí Client Secret','efi_pix_key'=>'Chave Pix cadastrada na conta Efí','efi_certificate'=>'Certificado PEM completo (incluindo chave privada)','efi_certificate_password'=>'Senha do certificado PEM (se houver)']; }
             if ($key === 'openpix') { $fields = ['openpix_app_id'=>'OpenPix App ID / API Key','openpix_webhook_secret'=>'Segredo de autorização do webhook OpenPix']; }
-            if ($key === 'celcoin_itp') { $fields = ['itp_cpf_cnpj'=>'CPF/CNPJ do recebedor', 'itp_name'=>'Nome do titular da conta', 'itp_pix_key'=>'Chave Pix do recebedor', 'itp_account_type'=>'Tipo de conta (CACC/SVGS/TRAN)', 'itp_ispb'=>'ISPB (8 dígitos)', 'itp_issuer'=>'Agência', 'itp_account_number'=>'Número da conta com dígito']; }
+            if ($key === 'celcoin_itp') { $fields = ['itp_cpf_cnpj'=>'CPF/CNPJ do recebedor', 'itp_name'=>'Nome do titular da conta', 'itp_pix_key'=>'Chave Pix do recebedor', 'itp_account_type'=>'Tipo de conta (CACC/SVGS/TRAN)', 'itp_ispb'=>'ISPB (8 dígitos)', 'itp_issuer'=>'Agência', 'itp_account_number'=>'Número da conta com dígito']; }\n            if ($key === 'efi_open_finance') { $fields = ['efi_of_pix_key'=>'Chave Pix do organizador (favorecido)', 'efi_of_name'=>'Nome do titular da chave Pix', 'efi_of_document'=>'CPF/CNPJ do titular']; }
             foreach ($fields as $field => $label) {
                 $field_value = (string)($profile[$field] ?? '');
-                $is_secret = in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password','openpix_app_id','openpix_webhook_secret'], true);
+                $is_secret = in_array($field, ['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password','efi_of_pix_key','efi_of_name','efi_of_document','openpix_app_id','openpix_webhook_secret'], true);
                 if (($key === 'celcoin_itp' && strpos($field, 'itp_') === 0) || $is_secret || in_array($field, ['picpay_client_id','infinitepay_handle'], true)) {
                     if ($field_value !== '') { $field_value = WPIE_Celcoin_ITP::decrypt($field_value); }
                 }
@@ -372,7 +372,7 @@ final class WPIE_Gateway_Admin {
                 'infinitepay'=>['infinitepay_handle'=>'InfiniteTag','infinitepay_api_key'=>'InfinitePay API Key'],
                 'stone'=>['stone_secret_key'=>'Stone/Pagar.me Secret Key'],
                 'paypal'=>['paypal_client_id'=>'PayPal REST Client ID','paypal_client_secret'=>'PayPal REST Secret','paypal_webhook_id'=>'PayPal Webhook ID'],
-                'efi'=>['efi_client_id'=>'Efí Client ID','efi_client_secret'=>'Efí Client Secret','efi_pix_key'=>'Chave Pix Efí','efi_certificate'=>'Certificado PEM completo','efi_certificate_password'=>'Senha do certificado'],
+                'efi'=>['efi_client_id'=>'Efí Client ID','efi_client_secret'=>'Efí Client Secret','efi_pix_key'=>'Chave Pix Efí','efi_certificate'=>'Certificado PEM completo','efi_certificate_password'=>'Senha do certificado'],\n                'efi_open_finance'=>['efi_of_pix_key'=>'Chave Pix do organizador','efi_of_name'=>'Nome do titular','efi_of_document'=>'CPF/CNPJ do titular'],
                 'openpix'=>['openpix_app_id'=>'OpenPix App ID / API Key','openpix_webhook_secret'=>'Segredo do webhook OpenPix'],
             ] as $event_provider_key=>$event_fields) {
                 $html .= '<fieldset><legend>' . esc_html(self::PROVIDERS[$event_provider_key]) . '</legend>';
@@ -428,7 +428,7 @@ final class WPIE_Gateway_Admin {
                 'infinitepay'=>['infinitepay_handle','infinitepay_api_key'],
                 'stone'=>['stone_secret_key'],
                 'paypal'=>['paypal_client_id','paypal_client_secret','paypal_webhook_id'],
-                'efi'=>['efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password'],
+                'efi'=>['efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password'],\n                'efi_open_finance'=>['efi_of_pix_key','efi_of_name','efi_of_document'],
                 'openpix'=>['openpix_app_id','openpix_webhook_secret'],
             ] as $event_provider_key=>$event_fields) {
                 foreach ($event_fields as $event_field) {
@@ -467,7 +467,7 @@ final class WPIE_Gateway_Admin {
                     'itp_issuer' => WPIE_Celcoin_ITP::encrypt(preg_replace('/\\D+/', '', (string)($row['itp_issuer'] ?? ''))),
                     'itp_account_number' => WPIE_Celcoin_ITP::encrypt(sanitize_text_field($row['itp_account_number'] ?? '')),
                 ];
-                foreach (['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password','openpix_app_id','openpix_webhook_secret'] as $secret_field) {
+                foreach (['picpay_client_id','picpay_client_secret','picpay_seller_token','infinitepay_handle','infinitepay_api_key','stone_secret_key','paypal_client_id','paypal_client_secret','paypal_webhook_id','efi_client_id','efi_client_secret','efi_pix_key','efi_certificate','efi_certificate_password','efi_of_pix_key','efi_of_name','efi_of_document','openpix_app_id','openpix_webhook_secret'] as $secret_field) {
                     $raw_value = (string)($row[$secret_field] ?? '');
                     $raw_secret = trim($secret_field === 'efi_certificate' ? sanitize_textarea_field($raw_value) : sanitize_text_field($raw_value));
                     $clean[$key][$secret_field] = $raw_secret !== ''
